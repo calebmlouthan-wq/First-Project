@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AMC A-List Log</title>
+<meta name="claude:search" content="A personal movie log that reads AMC ticket emails from Gmail and lists every film seen, with posters, showtimes, theatres, seats and formats. It adds up how much the AMC Stubs A-List membership saved against what it cost. Dark cinema look with a big ticket stub showing net savings and a poster wall.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a fan's private ledger, warm and a bit showy.
+   IDEA: a cinema ticket stub + lobby poster wall.
+   PICTURE: big torn ticket holding the net-saved figure.
+   COLOUR and TYPE: theatre black/red, popcorn gold accent; Oswald marquee + Inter.
+   LAYOUT: stub band, stats strip, coming-up row, poster grid, month bars. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f1ea,#0d0b0c);--ink:light-dark(#1b1416,#f3ece4);--mut:light-dark(#6b5f60,#a99c98);
+--red:#c8102e;--deep:light-dark(#7d0a1d,#5a0614);--gold:#f5b82e;--card:light-dark(#fff,#1a1517);--line:light-dark(#e3d9cf,#2c2326)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:Oswald,Impact,sans-serif;font-weight:700;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,52px)}h2{font-size:28px;margin-bottom:14px}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:linear-gradient(160deg,var(--deep),#1a0207);color:#fff}
+.hero p{color:#e8d6d6;max-width:60ch}
+.stub{margin-top:24px;display:grid;grid-template-columns:minmax(0,1fr) 170px;background:var(--gold);color:#1b1416;border-radius:14px;
+ box-shadow:0 18px 40px rgba(0,0,0,.45);position:relative;overflow:hidden}
+.stub::before,.stub::after{content:"";position:absolute;right:158px;width:24px;height:24px;border-radius:50%;background:#2a040c}
+.stub::before{top:-12px}.stub::after{bottom:-12px}
+.stub .l{padding:24px clamp(18px,3vw,36px)}.stub .r{border-left:3px dashed rgba(0,0,0,.35);padding:24px 18px;display:grid;align-content:center;gap:4px;font-size:14px}
+.big{font-size:clamp(56px,11vw,120px);letter-spacing:-1px}
+.neg{color:var(--red)}
+.lbl{font-size:14px;color:inherit;opacity:.75}
+.bar{height:14px;border-radius:7px;background:rgba(0,0,0,.18);overflow:hidden;margin:10px 0 6px;max-width:520px}
+.bar i{display:block;height:100%;background:var(--red)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px}
+.stat{background:rgba(255,255,255,.08);border-radius:10px;padding:12px 14px}.stat b{display:block;font:700 28px Oswald,sans-serif}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:18px}
+label{font-size:14px;color:var(--mut);display:grid;gap:4px}
+input,select,button{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px}
+button{background:var(--red);color:#fff;border:0;font-weight:600;cursor:pointer}button:disabled{opacity:.6}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#status{font-size:14px;color:var(--mut);min-height:22px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer;text-align:left;padding:0;color:var(--ink);font-weight:400;display:flex;flex-direction:column}
+.card:hover .poster{transform:scale(1.03)}
+.pwrap{aspect-ratio:2/3;overflow:hidden;background:#222}
+.poster{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s}
+.fall{width:100%;height:100%;display:grid;place-items:center;padding:14px;text-align:center;color:#fff;font:700 22px/1.1 Oswald,sans-serif}
+.meta{padding:10px 12px 12px;font-size:14px}.meta strong{display:block;font-size:16px;line-height:1.25}
+.meta span{color:var(--mut)}.sv{color:var(--red);font-weight:600;white-space:nowrap}
+.tag{display:inline-block;font-size:13px;border:1px solid var(--line);border-radius:5px;padding:0 5px;margin-right:4px}
+.row{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}.row .card{flex:0 0 170px;scroll-snap-align:start}
+.months div{display:grid;grid-template-columns:90px minmax(0,1fr) 90px;gap:10px;align-items:center;font-size:14px;margin:4px 0}
+.months i{display:block;height:16px;background:var(--red);border-radius:4px}.months span:last-child{text-align:right;white-space:nowrap}
+dialog{border:0;border-radius:14px;padding:0;max-width:720px;width:calc(100% - 24px);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.dl{display:grid;grid-template-columns:220px minmax(0,1fr)}.dl .pwrap{aspect-ratio:auto;min-height:330px}
+.dl .in{padding:20px}.dl dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px}.dl dt{color:var(--mut)}.dl dd{margin:0}
+.x{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);min-height:40px}
+.empty{color:var(--mut);padding:20px 0}
+@media(max-width:600px){.stub{grid-template-columns:1fr}.stub .r{border-left:0;border-top:3px dashed rgba(0,0,0,.35)}.stub::before,.stub::after{display:none}
+.dl{grid-template-columns:1fr}.dl .pwrap{min-height:0;aspect-ratio:2/3;max-height:340px}.months div{grid-template-columns:70px minmax(0,1fr) 72px}}
+@media(prefers-reduced-motion:reduce){.poster{transition:none}}
+</style>
+</head>
+<body>
+<section class="band hero"><div class="wrap">
+  <h1>Your A-List movie ledger</h1>
+  <p>Every AMC ticket in your Gmail, read live. Savings count only past, not-cancelled shows.</p>
+  <div class="stub">
+    <div class="l"><div class="lbl">Net saved with A-List</div><div class="big" id="net">—</div>
+      <div class="bar"><i id="costbar" style="width:0"></i></div>
+      <div class="lbl" id="netline">Sync to read your emails.</div></div>
+    <div class="r"><span>ADMIT ONE</span><b id="cnt" style="font:700 40px Oswald,sans-serif">0</b><span>movies seen</span></div>
+  </div>
+  <div class="stats" id="stats"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <div class="ctl">
+    <button id="sync">Sync Gmail</button>
+    <label>Search<input id="q" type="search" placeholder="Title or theatre"></label>
+    <label>Year<select id="yr"><option value="">All</option></select></label>
+    <label>Monthly cost ($)<input id="price" type="number" step="0.01" min="0" style="width:120px"></label>
+    <label>Member since<input id="since" type="date"></label>
+  </div>
+  <div id="status" role="status"></div>
+  <div id="upWrap" hidden><h2>Coming up</h2><div class="row" id="up"></div></div>
+  <h2 style="margin-top:24px">Seen</h2>
+  <div class="grid" id="grid"><div class="empty">No movies yet. Press Sync Gmail.</div></div>
+  <h2 style="margin-top:36px">Saved by month</h2>
+  <div class="months" id="months"></div>
+</div></section>
+
+<dialog id="dlg"></dialog>
+<script src="parse.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const usd = n => (n < 0 ? '−$' : '$') + Math.abs(n).toFixed(2);
+const KEY = 'amc.cache.v1', SET = 'amc.settings.v1';
+const load = k => { try { return JSON.parse(localStorage.getItem(k)) || null } catch { return null } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
+let cache = load(KEY) || { rows: {}, members: {}, cancelled: [], at: 0 };
+let settings = load(SET) || {};
+let movies = {};
+const toD = s => { const [m, d, y] = s.includes('/') ? s.split('/').map(Number) : (([y, m, d]) => [m, d, y])(s.split('-').map(Number)); return new Date(y, m - 1, d) };
+const showDate = r => { const d = toD(r.date), [, h, mi, ap] = r.time.match(/(\d+):(\d+) ([AP])/); d.setHours(h % 12 + (ap === 'P' ? 12 : 0), +mi); return d };
+
+function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h }
+function posterHTML(r) {
+  const m = movies[r.title.toLowerCase()];
+  if (m && m.poster) return `<img class="poster" src="${esc(m.poster)}" alt="${esc(r.title)} poster" loading="lazy">`;
+  const h = hue(r.title);
+  return `<div class="fall" style="background:linear-gradient(160deg,hsl(${h} 60% 35%),hsl(${(h + 40) % 360} 70% 15%))">${esc(r.title)}</div>`;
+}
+function cardHTML(r, i) {
+  return `<button class="card" data-i="${i}"><div class="pwrap">${posterHTML(r)}</div><div class="meta">
+  <strong>${esc(r.title)}</strong><span>${esc(r.date)} · ${esc(r.time)}</span><br>
+  <span>${esc(r.theatre)}</span><br>${r.rating ? `<span class="tag">${esc(r.rating)}</span>` : ''}${r.format ? `<span class="tag">${esc(r.format)}</span>` : ''}
+  ${r.saved ? `<div class="sv">Saved ${usd(r.saved + r.fee)}</div>` : r.paid ? `<div>Paid ${usd(r.paid)}</div>` : ''}</div></button>`;
+}
+
+function monthsBetween(a, b) { // billing charges from a up to b, counting the first
+  if (b < a) return 0;
+  return (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + (b.getDate() >= a.getDate() ? 1 : 0);
+}
+
+let list = [];
+function render() {
+  const now = new Date();
+  const cancelled = new Set(cache.cancelled);
+  const all = Object.values(cache.rows).filter(r => r && !cancelled.has(r.order));
+  const seen = all.filter(r => showDate(r) <= now).sort((a, b) => showDate(b) - showDate(a));
+  const up = all.filter(r => showDate(r) > now).sort((a, b) => showDate(a) - showDate(b));
+  const mem = Object.values(cache.members).sort((a, b) => toD(a.date) - toD(b.date));
+  const price = settings.price ?? (mem.length ? mem[mem.length - 1].total : 22.99);
+  const since = settings.since ? toD(settings.since) : mem.length ? toD(mem[0].date)
+    : seen.length ? showDate(seen[seen.length - 1]) : now;
+  $('price').value = price; $('since').value = since.toLocaleDateString('en-CA');
+  const gross = seen.reduce((s, r) => s + r.saved + r.fee, 0);
+  const months = monthsBetween(since, now), cost = months * price, net = gross - cost;
+  $('net').textContent = usd(net); $('net').classList.toggle('neg', net < 0);
+  $('netline').textContent = `${usd(gross)} in tickets + fees saved − ${usd(cost)} membership (${months} mo × ${usd(price)})`;
+  $('costbar').style.width = gross ? Math.min(100, cost / gross * 100) + '%' : '0';
+  $('cnt').textContent = seen.length;
+  const al = seen.filter(r => r.saved);
+  const stats = [
+    ['Avg ticket price', al.length ? usd(al.reduce((s, r) => s + r.price, 0) / al.length) : '—'],
+    ['Real cost per movie', seen.length ? usd(cost / seen.length) : '—'],
+    ['Fees waived', usd(seen.reduce((s, r) => s + r.fee, 0))],
+    ['Theatres', new Set(seen.map(r => r.theatre)).size],
+    ['Coming up', up.length],
+  ];
+  $('stats').innerHTML = stats.map(([k, v]) => `<div class="stat"><span class="lbl">${k}</span><b>${esc(v)}</b></div>`).join('');
+
+  const yrs = [...new Set(seen.map(r => r.date.slice(-4)))].sort().reverse();
+  const yv = $('yr').value;
+  $('yr').innerHTML = '<option value="">All</option>' + yrs.map(y => `<option${y === yv ? ' selected' : ''}>${y}</option>`).join('');
+  const q = $('q').value.trim().toLowerCase();
+  const shown = seen.filter(r => (!yv || r.date.endsWith(yv)) && (!q || (r.title + ' ' + r.theatre).toLowerCase().includes(q)));
+  list = [...up, ...shown];
+  $('upWrap').hidden = !up.length;
+  $('up').innerHTML = up.map((r, i) => cardHTML(r, i)).join('');
+  $('grid').innerHTML = shown.length ? shown.map((r, i) => cardHTML(r, i + up.length)).join('')
+    : `<div class="empty">${seen.length ? 'No match.' : 'No movies yet. Press Sync Gmail.'}</div>`;
+
+  const bym = {};
+  for (const r of seen) { const k = r.date.replace(/\/\d+\//, '/'); bym[k] = (bym[k] || 0) + r.saved + r.fee }
+  const keys = Object.keys(bym).sort((a, b) => toD(b.replace('/', '/1/')) - toD(a.replace('/', '/1/')));
+  const max = Math.max(1, ...Object.values(bym));
+  $('months').innerHTML = keys.map(k => `<div><span>${esc(k)}</span><i style="width:${bym[k] / max * 100}%"></i><span>${usd(bym[k])}</span></div>`).join('')
+    || '<div class="empty">Nothing yet.</div>';
+}
+
+function openDetail(r) {
+  const m = movies[r.title.toLowerCase()] || {};
+  const rows = [['Showtime', r.date + ' ' + r.time], ['Theatre', r.theatre], ['Address', r.address], ['Format', r.format], ['Rating', r.rating],
+    ['Auditorium', r.auditorium], ['Seats', r.seats], ['Tickets', r.tickets], ['Ticket price', r.price ? usd(r.price) : ''],
+    ['A-List saved', r.saved ? usd(r.saved) : ''], ['Fee waived', r.fee ? usd(r.fee) : ''], ['You paid', usd(r.paid)],
+    ['Year', m.year], ['Runtime', m.runtime], ['Genre', m.genre], ['Order #', r.order], ['Ordered', r.orderDate]].filter(x => x[1]);
+  $('dlg').innerHTML = `<div class="dl"><div class="pwrap">${posterHTML(r)}</div><div class="in"><h2>${esc(r.title)}</h2>
+   ${m.plot ? `<p>${esc(m.plot)}</p>` : ''}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+   ${m.url && /^https:\/\//.test(m.url) ? `<p><a href="${esc(m.url)}" target="_blank" rel="noopener">More about this film</a></p>` : ''}</div></div>
+   <button class="x" aria-label="Close">✕</button>`;
+  $('dlg').querySelector('.x').onclick = () => $('dlg').close();
+  $('dlg').showModal();
+}
+document.addEventListener('click', e => { const c = e.target.closest('.card'); if (c) openDetail(list[+c.dataset.i]) });
+$('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close() });
+$('q').oninput = $('yr').onchange = render;
+$('price').onchange = () => { const v = parseFloat($('price').value); settings.price = isNaN(v) ? undefined : v; save(SET, settings); render() };
+$('since').onchange = () => { settings.since = $('since').value || undefined; save(SET, settings); render() };
+
+const say = s => $('status').textContent = s;
+const ERR = { needs_reauth: 'Reconnect Gmail in claude.ai Settings → Connectors.', server_not_connected: 'Add the Gmail connector in claude.ai Settings → Connectors.',
+  not_in_manifest: 'Gmail access is off for this page. Allow it to sync.', approval_required: 'Gmail needs your OK. Press Sync again and allow it.',
+  blocked_by_policy: 'Gmail is unavailable for this page.', selection_required: 'Pick which Gmail account to use, then sync again.' };
+
+async function ids(mcp, query) {
+  const out = []; let pageToken;
+  do {
+    const p = (await mcp.callTool('Gmail', 'search_threads', { query, pageSize: 50, pageToken, view: 'THREAD_VIEW_IDS_ONLY' })).payload || {};
+    for (const t of p.threads || []) out.push(t.id);
+    pageToken = p.nextPageToken;
+  } while (pageToken);
+  return out;
+}
+async function bodies(mcp, list, each) {
+  let i = 0, done = 0;
+  const work = async () => { while (i < list.length) { const id = list[i++];
+    const p = (await mcp.callTool('Gmail', 'get_thread', { threadId: id })).payload || {};
+    each(id, (p.messages || []).map(m => m.plaintextBody || '').join('\n'));
+    say(`Reading emails… ${++done} of ${list.length}`) } };
+  await Promise.all([work(), work(), work(), work()]);
+}
+
+async function sync() {
+  $('sync').disabled = true; say('Connecting to Gmail…');
+  try {
+    const mcp = await claude.use('mcp');
+    if (!mcp) { say('Live Gmail only works inside claude.ai. Showing saved data.'); return }
+    const all = await ids(mcp, 'from:email.amctheatres.com subject:"Order Number"');
+    const fresh = all.filter(id => !(id in cache.rows) && !(id in cache.members));
+    await bodies(mcp, fresh, (id, b) => {
+      const r = parseOrder(b); cache.rows[id] = r || false;
+      if (!r) { const mm = parseMembership(b); if (mm) cache.members[id] = mm }
+      save(KEY, cache);
+    });
+    // shortcut: cancel emails matched by any 10-digit order number in their body; review if AMC changes wording
+    const known = new Set(Object.values(cache.rows).filter(Boolean).map(r => r.order));
+    const cids = await ids(mcp, 'from:email.amctheatres.com (cancel OR cancelled OR canceled OR refund) -subject:"Order Number"');
+    const seenC = cache.cancelIds || [];
+    await bodies(mcp, cids.filter(id => !seenC.includes(id)), (id, b) => {
+      for (const n of b.match(/\b\d{10}\b/g) || []) if (known.has(n) && !cache.cancelled.includes(n)) cache.cancelled.push(n);
+      seenC.push(id);
+    });
+    cache.cancelIds = seenC; cache.at = Date.now(); save(KEY, cache);
+    say(`Synced ${new Date(cache.at).toLocaleString()} · ${all.length} order emails.`);
+    shareTitles();
+  } catch (e) {
+    say(ERR[e && e.code] || ('Sync stopped: ' + ((e && e.message) || e) + '. Saved movies still shown.'));
+  } finally { $('sync').disabled = false; render() }
+}
+async function shareTitles() { // lets Claude see which titles still need posters
+  try { const db = await claude.use('db'); if (!db) return;
+    const titles = [...new Set(Object.values(cache.rows).filter(Boolean).map(r => r.title))].sort();
+    const missing = titles.filter(t => !(movies[t.toLowerCase()] || {}).poster);
+    await db.doc('app/titles').set({ titles, missing, at: Date.now() });
+    if (missing.length) say($('status').textContent + ` ${missing.length} movies need posters — ask Claude to "add AMC posters".`);
+  } catch {}
+}
+$('sync').onclick = sync;
+
+fetch('movies.json').then(r => r.json()).then(j => { movies = j; render() }).catch(render);
+render();
+if (cache.at) say(`Last synced ${new Date(cache.at).toLocaleString()}.`);
+setTimeout(() => { if (window.claude) sync() }, 300);
+}
+</script>
+</body>
+</html>
