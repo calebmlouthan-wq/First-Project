@@ -1,1 +1,30 @@
-{}
+{
+ "spidermanbrandnewday": {
+  "year": "2026",
+  "plot": "Spider-Man: Brand New Day is a 2026 American superhero film based on the Marvel Comics character Spider-Man. Produced by Columbia Pictures, Marvel Studios, and Pascal Pictures, and distributed by Sony Pictures Releasing, it is the 38th film in the Marvel Cinematic Universe (MCU) and the fourth film in the MCU Spider-Man film series following Spider-Man: No Way Home (2021). The film was directed by Destin Daniel Cretton, written by Chris McKenna and Erik Sommers, and stars Tom Holland as Peter Parker / Spider-Man alongside Zendaya, Sadie Sink, Jacob Batalon, Jon Bernthal, Florence Pugh, Tramell Tillman, Marisa Tomei, and Mark Ruffalo. In the film, Parker is on his own and dedicated to protecting New York City as the hero Spider-Man. His personal struggles and overworking cause his superpowers to evolve while he faces a new telepathic threat.",
+  "url": "https://en.wikipedia.org/wiki/Spider-Man%3A_Brand_New_Day",
+  "wiki": "Spider-Man: Brand New Day",
+  "poster": "posters/spidermanbrandnewday.jpg"
+ },
+ "toystory5": {
+  "year": "2026",
+  "plot": "Toy Story 5 is a 2026 American animated comedy-drama film directed by Andrew Stanton, written by Stanton and Kenna Harris, and produced by Pixar Animation Studios for Walt Disney Pictures. Tom Hanks, Tim Allen, and Joan Cusack reprise their voice roles, joined by Conan O'Brien, Scarlett Spears, Greta Lee, Shelby Rabara, Mykal-Michelle Harris, and Craig Robinson. Set two years after Toy Story 4 (2019), it follows Jessie as she, Woody, Buzz Lightyear and the other toys deal with the presence of Lilypad, a tablet and Bonnie's new favorite plaything.",
+  "url": "https://en.wikipedia.org/wiki/Toy_Story_5",
+  "wiki": "Toy Story 5",
+  "poster": "posters/toystory5.jpg"
+ },
+ "minionsandmonsters": {
+  "year": "2026",
+  "plot": "Minions & Monsters is a 2026 American animated comedy film directed by Pierre Coffin, who co-wrote the screenplay with Brian Lynch. Produced by Universal Pictures and Illumination, it is the third installment in the Minions prequel series and the seventh overall installment in the Despicable Me franchise. The film stars Coffin as the Minions, alongside Trey Parker, Allison Janney, Christoph Waltz, Jesse Eisenberg, Jeff Bridges, Zoey Deutch, Bobby Moynihan and Phil LaMarr. Taking place in 1927, between silent film and sound film, 41 years before the events of Minions (2015) and 49 years before the events of Minions: The Rise of Gru (2022), the film follows a group of Minions as they aim to make a monster movie of their own in Old Hollywood.",
+  "url": "https://en.wikipedia.org/wiki/Minions_%26_Monsters",
+  "wiki": "Minions & Monsters",
+  "poster": "posters/minionsmonsters.jpg"
+ },
+ "moana": {
+  "year": "2026",
+  "plot": "Moana is a 2026 American musical adventure film and a live-action adaptation of Disney Animation's 2016 film. As the overall third installment and the first live-action film in the Moana franchise, the film was directed by Thomas Kail and written by Jared Bush and Dana Ledoux Miller. It was produced by Dwayne Johnson, Hiram Garcia, Dany Garcia, Beau Flynn, and songwriter Lin-Manuel Miranda. The film stars Johnson, Rena Owen, John Tui, Frankie Adams, Jemaine Clement and introducing Catherine Laga'aia in her film debut as the title character.",
+  "url": "https://en.wikipedia.org/wiki/Moana_(2026_film)",
+  "wiki": "Moana (2026 film)",
+  "poster": "posters/moana2026film.jpg"
+ }
+}
