@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Movie Log</title>
+<meta name="claude:search" content="A personal movie log that reads AMC Theatres receipt emails in Gmail and lists every movie watched. Shows ticket price, fees, total paid and how much an AMC Stubs A-List membership saved, with a 1 to 5 star rating for each movie. Also known as a movie diary or ticket tracker.">
+<style>
+  :root { --bg:#000; --card:#0d0d0d; --ink:#f2f2f2; --mute:#8a8a8a; --line:#222; --accent:#fff; --good:#5ee0a0; --star:#f2f2f2; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif; background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased; }
+  main { max-width:760px; margin:0 auto; padding:40px 18px 80px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  h1 { font-size:20px; font-weight:600; letter-spacing:.02em; margin:0; }
+  button { font:inherit; cursor:pointer; }
+  #sync { background:transparent; color:var(--ink); border:1px solid #444; border-radius:999px; padding:8px 16px; font-size:13px; transition:border-color .15s; }
+  #sync:hover:not(:disabled) { border-color:#fff; }
+  #sync:disabled { color:var(--mute); cursor:wait; }
+  #status { color:var(--mute); font-size:13px; margin:10px 0 0; min-height:20px; }
+  #status.err { color:#ff6b6b; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:1px; margin:28px 0; background:var(--line); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .stat { background:var(--bg); padding:14px 16px; }
+  .stat .l { font-size:11px; color:var(--mute); text-transform:uppercase; letter-spacing:.08em; }
+  .stat .v { font-size:22px; font-weight:600; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .stat.save .v { color:var(--good); }
+  .movie { border-top:1px solid var(--line); padding:18px 0; }
+  .movie:last-child { border-bottom:1px solid var(--line); }
+  .top { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:flex-start; }
+  .title { font-size:17px; font-weight:600; }
+  .meta { color:var(--mute); font-size:13px; margin-top:2px; }
+  .tag { font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.08em; padding:2px 8px; border-radius:99px; border:1px solid #444; color:var(--mute); margin-left:8px; vertical-align:middle; }
+  .stars button { background:none; border:0; font-size:22px; line-height:1; padding:2px; color:#333; transition:color .1s; }
+  .stars button.on { color:var(--star); }
+  .money { display:flex; gap:26px; flex-wrap:wrap; margin-top:10px; font-size:13px; font-variant-numeric:tabular-nums; }
+  .money span { display:block; font-size:10px; color:var(--mute); text-transform:uppercase; letter-spacing:.08em; }
+  .money .saved { color:var(--good); font-weight:600; }
+  .waived { text-decoration:line-through; color:var(--mute); }
+  .empty { text-align:center; color:var(--mute); padding:48px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>My Movie Log</h1>
+    <button id="sync" disabled>Loading…</button>
+  </header>
+  <p id="status"></p>
+  <section class="stats" id="stats"></section>
+  <section id="list"></section>
+</main>
+<script>
+const SERVER = "Gmail";
+const QUERY = 'from:email.amctheatres.com subject:"Order Number"';
+const $ = (id) => document.getElementById(id);
+const money = (c) => "$" + (c / 100).toFixed(2);
+const cents = (s) => Math.round(parseFloat(s) * 100);
+const setStatus = (t, err) => { $("status").textContent = t; $("status").className = err ? "err" : ""; };
+
+let col = null, mcp = null, movies = new Map();
+
+// Connector results arrive wrapped differently depending on the host; unwrap to a plain object.
+function unwrap(r) {
+  let p = r && r.payload !== undefined ? r.payload : r;
+  if (p && Array.isArray(p.content) && p.content[0] && typeof p.content[0].text === "string") p = p.content[0].text;
+  if (typeof p === "string") { try { p = JSON.parse(p); } catch (e) { /* keep string */ } }
+  return p;
+}
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + " timed out")), ms))]);
+async function gmail(tool, input) {
+  if (!mcp) mcp = await withTimeout(claude.use("mcp"), 20000, "Gmail permission");
+  if (!mcp) throw new Error("Gmail access wasn't granted. Reload the page and allow it.");
+  let r;
+  if (typeof mcp.callTool === "function") r = await withTimeout(mcp.callTool(SERVER, tool, input), 60000, tool);
+  else if (typeof mcp.server === "function") r = await withTimeout((await mcp.server(SERVER))[tool](input), 60000, tool);
+  else throw new Error("Unexpected connector API: " + Object.keys(mcp).join(", "));
+  return unwrap(r);
+}
+
+// Pull the fields out of one AMC receipt email body.
+function parseReceipt(order, body) {
+  const lines = body.split("\n").map((l) => l.trim()).filter(Boolean);
+  const ci = lines.findIndex((l) => /^Ticket Confirmation#/.test(l));
+  let title = "Unknown movie", theatre = "", show = "";
+  if (ci >= 0) {
+    let i = ci + 1;
+    while (i < lines.length && (/^https?:/.test(lines[i]) || /^\d+$/.test(lines[i]))) i++;
+    title = lines[i] || title;
+    const st = lines.slice(i + 1, i + 6).findIndex((l) => /^\d{1,2}:\d{2} [AP]M \d{1,2}\/\d{1,2}\/\d{4}$/.test(l));
+    if (st >= 0) { show = lines[i + 1 + st]; theatre = lines[i + 2 + st] || ""; }
+  }
+  let showTs = 0;
+  const sm = /(\d{1,2}):(\d{2}) ([AP]M) (\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(show);
+  if (sm) {
+    let h = +sm[1] % 12; if (sm[3] === "PM") h += 12;
+    showTs = new Date(+sm[6], +sm[4] - 1, +sm[5], h, +sm[2]).getTime();
+  }
+  const sum = (re) => [...body.matchAll(re)].reduce((a, m) => a + cents(m[1]), 0);
+  const ticket = sum(/Ticket:[^$\n]*\$([\d.]+)/g);                 // full ticket price
+  const aListSaving = sum(/A-List Savings:\s*-\$([\d.]+)/g);       // ticket cost covered by A-List
+  const waivedFee = sum(/Waived Convenience Fee:\s*\$([\d.]+)/g);  // fee A-List waived
+  const paidFee = sum(/(?<!Waived )Convenience Fee:\s*\$([\d.]+)/g);
+  const total = cents((/Total Amount:\s*\$([\d.]+)/.exec(body) || [0, "0"])[1]);
+  return { order, title, theatre, showTs, ticket, fee: waivedFee || paidFee, feeWaived: waivedFee > 0, total, saved: aListSaving + waivedFee, rating: 0 };
+}
+
+async function sync() {
+  const btn = $("sync"); btn.disabled = true; btn.textContent = "Syncing…";
+  try {
+    setStatus("Searching your email for AMC receipts…");
+    let threads = [], token;
+    do {
+      const r = await gmail("search_threads", { query: QUERY, pageSize: 50, ...(token ? { pageToken: token } : {}) });
+      threads.push(...((r && r.threads) || []));
+      token = r && (r.nextPageToken || r.next_page_token);
+    } while (token && threads.length < 300);
+
+    let added = 0;
+    for (const t of threads) {
+      const m = (t.messages && t.messages[0]) || {};
+      const om = /Order Number (\d+)/.exec(m.subject || t.subject || "");
+      if (!om || movies.has(om[1])) continue;
+      setStatus("Reading receipt " + om[1] + "…");
+      const msg = await gmail("get_message", { messageId: m.id || t.id, messageFormat: "PLAIN_TEXT" });
+      const body = (msg && (msg.plaintextBody || msg.body)) || "";
+      if (!body) continue;
+      await col.doc(om[1]).set(parseReceipt(om[1], body));
+      added++;
+    }
+    setStatus(added ? "Added " + added + " new movie" + (added > 1 ? "s" : "") + "." : "Up to date. No new receipts.");
+  } catch (e) {
+    setStatus("Couldn't read email: " + ((e && (e.message || e.code)) || e), true);
+  }
+  btn.disabled = false; btn.textContent = "Check email";
+}
+
+function setRating(order, n) {
+  const cur = movies.get(order);
+  col.doc(order).update({ rating: cur && cur.rating === n ? 0 : n }); // click the same star again to clear
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function render() {
+  const all = [...movies.values()].sort((a, b) => b.showTs - a.showTs);
+  const sum = (k) => all.reduce((a, m) => a + (m[k] || 0), 0);
+  const stats = $("stats"); stats.replaceChildren();
+  [["Movies", String(all.length), ""], ["Ticket value", money(sum("ticket")), ""], ["Fees", money(sum("fee")), ""],
+   ["Total paid", money(sum("total")), ""], ["A-List saved", money(sum("saved")), "save"]].forEach(([l, v, c]) => {
+    const s = el("div", "stat " + c); s.append(el("div", "l", l), el("div", "v", v)); stats.append(s);
+  });
+
+  const list = $("list"); list.replaceChildren();
+  if (!all.length) { list.append(el("div", "empty", "No movies yet. Tap “Check email” to import your AMC receipts.")); return; }
+  const now = Date.now();
+  for (const m of all) {
+    const card = el("div", "movie");
+    const top = el("div", "top"), left = el("div");
+    const t = el("div", "title", m.title);
+    if (m.showTs > now) t.append(el("span", "tag", "Upcoming"));
+    left.append(t, el("div", "meta", (m.showTs ? new Date(m.showTs).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "") + (m.theatre ? " · " + m.theatre : "")));
+    const stars = el("div", "stars"); stars.setAttribute("role", "group"); stars.setAttribute("aria-label", "Your rating out of 5");
+    for (let i = 1; i <= 5; i++) {
+      const b = el("button", i <= m.rating ? "on" : "", "★");
+      b.setAttribute("aria-label", i + " star" + (i > 1 ? "s" : ""));
+      b.onclick = () => setRating(m.order, i);
+      stars.append(b);
+    }
+    top.append(left, stars);
+
+    const mo = el("div", "money");
+    const cell = (label, val, cls) => { const d = el("div"); d.append(el("span", "", label)); const v = el("b", cls || "", val); d.append(v); return d; };
+    mo.append(cell("Ticket", money(m.ticket)),
+      cell(m.feeWaived ? "Fee (waived)" : "Fee", money(m.fee), m.feeWaived ? "waived" : ""),
+      cell("Total paid", money(m.total)),
+      cell("Saved", money(m.saved), "saved"));
+    card.append(top, mo);
+    list.append(card);
+  }
+}
+
+(async function init() {
+  render(); // show the empty state right away
+  $("sync").onclick = () => sync();
+  try {
+    const [user, db] = await withTimeout(Promise.all([claude.use("user"), claude.use("db")]), 15000, "Loading your data");
+    if (!db || !user) throw new Error("Sign in to Claude to save and see your movies.");
+    col = db.collection("data/users/" + (await withTimeout(user.id(), 15000, "Your account")) + "/movies");
+  } catch (e) { setStatus(e.message || String(e), true); $("sync").textContent = "Unavailable"; return; }
+
+  let first = true;
+  col.onSnapshot((snap) => {
+    movies = new Map(snap.docs.map((d) => [d.id, d.data()]));
+    render();
+    if (first) { first = false; $("sync").disabled = false; $("sync").textContent = "Check email"; sync(); }
+  }, (e) => { setStatus("Couldn't load saved movies: " + (e.message || e), true); $("sync").disabled = false; $("sync").textContent = "Retry"; });
+})();
+</script>
+</body>
+</html>
