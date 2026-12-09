@@ -12,7 +12,7 @@
    IDEA: a cinema ticket stub + lobby poster wall.
    PICTURE: big torn ticket holding the net-saved figure.
    COLOUR and TYPE: theatre black/red, popcorn gold accent; Oswald marquee + Inter.
-   LAYOUT: stub band, stats strip, poster grid, month bars. */
+   LAYOUT: stub band, stats strip, filter panel, poster grid, auditoriums, month bars. */
 :root{color-scheme:light dark;--bg:light-dark(#f6f1ea,#0d0b0c);--ink:light-dark(#1b1416,#f3ece4);--mut:light-dark(#6b5f60,#a99c98);
 --red:#c8102e;--deep:light-dark(#7d0a1d,#5a0614);--gold:#f5b82e;--card:light-dark(#fff,#1a1517);--line:light-dark(#e3d9cf,#2c2326)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -60,6 +60,13 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dl .in{padding:20px}.dl dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px}.dl dt{color:var(--mut)}.dl dd{margin:0}
 .x{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);min-height:40px}
 .empty{color:var(--mut);padding:20px 0}
+.find{background:var(--card);border:1px solid var(--line);border-top:6px solid var(--red);border-radius:12px;padding:18px clamp(14px,2.5vw,24px);margin:8px 0 24px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.fgrid .wide{grid-column:1/-1}
+.fgrid select,.fgrid input{width:100%}
+.checks{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:14px}
+.chk{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px;min-height:44px}.chk input{min-height:0;width:20px;height:20px;accent-color:var(--red)}
+.ghost{background:none;color:var(--red);border:1px solid var(--red)}
+.genre{display:block;font-size:13px;color:var(--mut);margin-top:2px}
 .aud{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,220px);gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .aud b{font:700 20px Oswald,sans-serif}.aud .lbl{display:block}
 .star{background:none;color:var(--mut);font-size:26px;padding:0;min-height:44px;min-width:44px}.star[aria-pressed=true]{color:var(--gold)}
@@ -86,12 +93,34 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 <section class="band"><div class="wrap">
   <div class="ctl">
     <button id="sync">Refresh</button>
-    <label>Search<input id="q" type="search" placeholder="Title or format"></label>
-    <label>Format<select id="fmt"><option value="">All</option></select></label>
     <label>Monthly cost ($)<input id="price" type="number" step="0.01" min="0" style="width:120px"></label>
     <label>Member since<input id="since" type="date"></label>
   </div>
   <div id="status" role="status"></div>
+  <form class="find" id="find">
+    <h2>Find a movie</h2>
+    <div class="fgrid">
+      <label class="wide">Search<input id="q" type="search" placeholder="Title, theatre, seat, genre…"></label>
+      <label>Theatre<select id="f-theatre"></select></label>
+      <label>Auditorium<select id="f-aud"></select></label>
+      <label>Genre<select id="f-genre"></select></label>
+      <label>Format<select id="f-format"></select></label>
+      <label>Rating<select id="f-rating"></select></label>
+      <label>Month<select id="f-month"></select></label>
+      <label>Time of day<select id="f-tod"></select></label>
+      <label>Sort by<select id="sort">
+        <option value="new">Newest first</option><option value="old">Oldest first</option>
+        <option value="saved">Most saved</option><option value="title">Title A–Z</option>
+        <option value="aud">Theatre &amp; auditorium</option></select></label>
+    </div>
+    <div class="checks">
+      <label class="chk"><input type="checkbox" id="f-fav"> Favorite auditoriums only</label>
+      <label class="chk"><input type="checkbox" id="f-rep"> Seen more than once</label>
+      <label class="chk"><input type="checkbox" id="f-early"> Early access &amp; special events</label>
+      <button type="reset" class="ghost">Clear filters</button>
+      <span id="count" class="lbl"></span>
+    </div>
+  </form>
   <div class="grid" id="grid"><div class="empty">Loading…</div></div>
   <h2 style="margin-top:36px">Your auditoriums</h2>
   <p class="lbl" style="margin:-6px 0 12px">From your AMC emails. Star the ones you like; add screen size or notes.</p>
@@ -137,6 +166,18 @@ function join(rows) {
   }
 }
 const audKey = e => e.theatre + '|' + e.auditorium;
+// Genre words from Wikipedia's first line: "...is a 2026 American animated comedy-drama film" -> [animated, comedy, drama]
+const genresOf = r => genresFromPlot((movies[norm(r.title)] || {}).plot || '');
+function genresFromPlot(p) {
+  const m = p.match(/\b(?:is|was) an? ((?:[\w'.-]+ ){0,8}?)(?:film|movie)\b/);
+  return m ? [...new Set(m[1].split(/[\s-]+/).filter(w => /^[a-z]/.test(w) && !/^(upcoming|and|of|independent|feature|live|action|length|epic)$/.test(w)))] : [];
+}
+console.assert(genresFromPlot('Toy Story 5 is an upcoming 2026 American animated comedy-drama film directed by X.').join() === 'animated,comedy,drama'
+  && genresFromPlot('Nope.').length === 0, 'genresFromPlot self-check');
+const TOD = ['Morning', 'Afternoon', 'Evening', 'Late night'];
+const todOf = r => { const t = r.mail?.time.match(/(\d+):\d+ ([AP])/); if (!t) return '';
+  const h = t[1] % 12 + (t[2] === 'P' ? 12 : 0); return TOD[h < 12 ? 0 : h < 17 ? 1 : h < 21 ? 2 : 3] };
+const SPECIAL = /early access|screen unseen|sunrise|premium|q&a|anniversary|encore|reissue|series|\(re\d+\)/i;
 { // self-check: two films same day pair by title words
   const keep = mail; mail = { rows: { a: { order: '1', date: '11/14/2026', title: 'Dune: Part Two' }, b: { order: '2', date: '11/14/2026', title: 'Dune' } }, cancelled: [] };
   const t = [{ title: 'Dune: Part One Reissue (2026)', date: '2026-11-14' }, { title: 'Dune: Part Two Reissue (2026)', date: '2026-11-14' }, { title: 'X', date: '2026-01-01' }];
@@ -188,28 +229,50 @@ function render() {
   $('costbar').style.width = gross ? Math.min(100, cost / gross * 100) + '%' : '0';
   $('cnt').textContent = rows.length;
   const times = {}; for (const r of rows) times[norm(r.title)] = (times[norm(r.title)] || 0) + 1;
-  const top = Object.entries(times).sort((a, b) => b[1] - a[1])[0];
-  const topName = top && top[1] > 1 ? rows.find(r => norm(r.title) === top[0]).title + ` (${top[1]}×)` : '—';
+  const best = rows.reduce((b, r) => (!b || r.total > b.total ? r : b), null);
+  const daysIn = Math.max(1, Math.round((now - toD(since)) / 864e5));
   $('stats').innerHTML = [
     ['Avg ticket value', rows.length ? usd(rows.reduce((s, r) => s + r.ticket, 0) / rows.length) : '—'],
     ['Real cost per movie', rows.length ? usd(cost / rows.length) : '—'],
     ['Fees waived', usd(rows.reduce((s, r) => s + r.fee, 0))],
     ['Different films', Object.keys(times).length],
-    ['Most watched', topName],
-  ].map(([k, v]) => `<div class="stat"><span class="lbl">${k}</span><b>${esc(v)}</b></div>`).join('');
+    ['A movie every', rows.length ? (daysIn / rows.length).toFixed(1) + ' days' : '—'],
+    ['Biggest save', best ? usd(best.total) : '—', best && best.title],
+  ].map(([k, v, s]) => `<div class="stat"><span class="lbl">${k}</span><b>${esc(v)}</b>${s ? `<span class="lbl">${esc(s)}</span>` : ''}</div>`).join('');
 
-  const fv = $('fmt').value, fmts = [...new Set(rows.map(r => r.format))].sort();
-  $('fmt').innerHTML = '<option value="">All</option>' + fmts.map(f => `<option${f === fv ? ' selected' : ''}>${esc(f)}</option>`).join('');
-  const q = $('q').value.trim().toLowerCase();
-  list = rows.filter(r => (!fv || r.format === fv) && (!q || (r.title + ' ' + r.format).toLowerCase().includes(q)))
-    .sort((a, b) => b.date.localeCompare(a.date));
+  // filter options come from the data; keep what's picked
+  for (const r of rows) { r.genres = genresOf(r); r.tod = todOf(r) }
+  const fill = (id, vals, label = v => v) => { const v = $(id).value;
+    $(id).innerHTML = '<option value="">All</option>' + vals.map(x => `<option value="${esc(x)}"${x === v ? ' selected' : ''}>${esc(label(x))}</option>`).join('') };
+  const uniq = a => [...new Set(a.filter(Boolean))].sort();
+  const pickTh = $('f-theatre').value;
+  fill('f-theatre', uniq(rows.map(r => r.mail?.theatre)));
+  fill('f-aud', uniq(rows.filter(r => r.mail && (!pickTh || r.mail.theatre === pickTh)).map(r => audKey(r.mail))).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    k => { const [t, a] = k.split('|'); return `Aud ${a}${pickTh ? '' : ' · ' + t}${favs[k]?.fav ? ' ★' : ''}` });
+  fill('f-genre', uniq(rows.flatMap(r => r.genres)), g => g[0].toUpperCase() + g.slice(1));
+  fill('f-format', uniq(rows.map(r => r.format)));
+  fill('f-rating', uniq(rows.map(r => r.mail?.rating)));
+  fill('f-month', uniq(rows.map(r => r.date.slice(0, 7))).reverse(), k => toD(k + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }));
+  fill('f-tod', TOD.filter(t => rows.some(r => r.tod === t)));
+  const F = id => $(id).value, q = $('q').value.trim().toLowerCase();
+  list = rows.filter(r => (!q || [r.title, r.format, r.mail?.theatre, r.mail?.seats, r.mail && 'aud ' + r.mail.auditorium, ...r.genres].join(' ').toLowerCase().includes(q))
+    && (!F('f-theatre') || r.mail?.theatre === F('f-theatre')) && (!F('f-aud') || (r.mail && audKey(r.mail) === F('f-aud')))
+    && (!F('f-genre') || r.genres.includes(F('f-genre'))) && (!F('f-format') || r.format === F('f-format'))
+    && (!F('f-rating') || r.mail?.rating === F('f-rating')) && (!F('f-month') || r.date.startsWith(F('f-month')))
+    && (!F('f-tod') || r.tod === F('f-tod')) && (!$('f-fav').checked || (r.mail && favs[audKey(r.mail)]?.fav))
+    && (!$('f-rep').checked || times[norm(r.title)] > 1) && (!$('f-early').checked || SPECIAL.test(r.title)));
+  const sorts = { new: (a, b) => b.date.localeCompare(a.date), old: (a, b) => a.date.localeCompare(b.date), saved: (a, b) => b.total - a.total,
+    title: (a, b) => a.title.localeCompare(b.title), aud: (a, b) => (a.mail ? audKey(a.mail) : '~').localeCompare(b.mail ? audKey(b.mail) : '~', undefined, { numeric: true }) };
+  list.sort(sorts[F('sort')] || sorts.new);
+  $('count').textContent = `${list.length} of ${rows.length} movies · ${usd(list.reduce((s, r) => s + r.total, 0))} saved`;
   const nth = {}; // which viewing this is, oldest = 1st
   for (const r of [...rows].sort((a, b) => a.date.localeCompare(b.date))) r.nth = nth[norm(r.title)] = (nth[norm(r.title)] || 0) + 1;
   $('grid').innerHTML = list.length ? list.map((r, i) => `<button class="card" data-i="${i}">
     ${times[norm(r.title)] > 1 ? `<span class="rep">Viewing ${r.nth} of ${times[norm(r.title)]}</span>` : ''}
     <div class="pwrap">${posterHTML(r)}</div><div class="meta"><strong>${esc(r.title)}</strong><span>${nice(r.date)}${r.mail ? ' · ' + esc(r.mail.time) : ''}</span><br>
     ${r.mail ? `<span>${esc(r.mail.theatre)} · Aud ${esc(r.mail.auditorium)}${favs[audKey(r.mail)]?.fav ? ' ★' : ''}</span><br>` : ''}
-    <span class="tag">${esc(r.format)}</span><div class="sv">Saved ${usd(r.total)}</div></div></button>`).join('')
+    <span class="tag">${esc(r.format)}</span>${r.mail?.rating ? `<span class="tag">${esc(r.mail.rating)}</span>` : ''}
+    ${r.genres.length ? `<span class="genre">${esc(r.genres.join(' · '))}</span>` : ''}<div class="sv">Saved ${usd(r.total)}</div></div></button>`).join('')
     : `<div class="empty">${rows.length ? 'No match.' : 'No rows yet.'}</div>`;
 
   const auds = {};
@@ -241,6 +304,7 @@ function openDetail(r) {
     ['Auditorium', e.auditorium && e.auditorium + (fav?.fav ? ' ★ favorite' : '')], ['Screen notes', fav?.note], ['Seats', e.seats],
     ['Format', r.format + (e.format && e.format !== r.format ? ` (${e.format})` : '')], ['Rating', e.rating], ['Tickets', e.tickets],
     ['Ticket saved', usd(r.ticket)], ['Fee saved', usd(r.fee)], ['Total saved', usd(r.total)],
+    ['Genre', (r.genres || []).join(', ')], ['Time of day', r.tod],
     ['Order #', e.order], ['Booked', e.orderDate], ['Film', m.wiki], ['Released', m.year]].filter(x => x[1]);
   const all = cache.rows.filter(x => norm(x.title) === norm(r.title));
   if (all.length > 1) rows.push(['All viewings', all.map(x => nice(x.date) + ' · ' + x.format).join(', ')]);
@@ -253,7 +317,9 @@ function openDetail(r) {
 }
 document.addEventListener('click', e => { const c = e.target.closest('.card'); if (c) openDetail(list[+c.dataset.i]) });
 $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close() });
-$('q').oninput = $('fmt').onchange = render;
+$('find').addEventListener('input', render);
+$('find').addEventListener('submit', e => e.preventDefault());
+$('find').addEventListener('reset', () => setTimeout(render)); // after the form clears
 async function saveFav(k) {
   try { const db = await claude.use('db'); if (db) await db.doc('app/favs').set({ favs }) }
   catch { say('Could not save favorites right now.') }
