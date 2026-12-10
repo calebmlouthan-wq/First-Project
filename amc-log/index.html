@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Film Tracker</title>
 <meta name="application-name" content="Film Tracker"><meta name="apple-mobile-web-app-title" content="Film Tracker">
-<meta name="claude:search" content="Film Tracker: a personal movie log that reads an AMC A-List savings spreadsheet from Google Drive and shows every film seen as a poster wall, with dates, formats and money saved. It nets the A-List savings against the membership cost. Dark cinema look with a big ticket stub showing net savings.">
+<meta name="claude:search" content="Film Tracker: a personal AMC movie log. Each person who signs in reads their own AMC order emails from Gmail, and their A-List savings Google Sheet if they keep one, or adds movies by hand, and sees a poster wall with dates, theatres, auditoriums, seats and money saved. It nets A-List savings against the membership cost and ranks favorite auditoriums. Dark cinema look with a big ticket stub.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -61,8 +61,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dl .in{padding:20px}.dl dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px}.dl dt{color:var(--mut)}.dl dd{margin:0}
 .x{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);min-height:40px}
 .empty{color:var(--mut);padding:20px 0}
-.viewer-only,.viewer .owner-only{display:none}.viewer .viewer-only{display:block}
-.viewer input[readonly]{border-color:transparent;background:none;padding-inline:0}.star:disabled{opacity:1;cursor:default}
+.addf{padding:20px;display:grid;gap:12px}.addf .fgrid{gap:10px}.addf textarea{font:inherit;font-size:16px;width:100%;min-height:110px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 12px}
+.addf .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.err{color:#ff8a8a}
 .find{background:var(--card);border:1px solid var(--line);border-top:6px solid var(--red);border-radius:12px;padding:18px clamp(14px,2.5vw,24px);margin:8px 0 24px}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.fgrid .wide{grid-column:1/-1}
 .fgrid select,.fgrid input{width:100%}
@@ -83,8 +83,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 <body>
 <section class="band hero"><div class="wrap">
   <h1>Film Tracker</h1>
-  <p class="owner-only">Movies from your “AMC A-List Savings” Google Sheet, details (theatre, auditorium, seat, showtime) from your AMC emails. Anyone you share this page with sees it update live.</p>
-  <p class="viewer-only">A shared AMC A-List movie log. It updates live whenever a new movie is added.</p>
+  <p>Your AMC movies, read from your own AMC emails in Gmail (and your A-List Google Sheet, if you keep one). Every person who opens Film Tracker sees only their own movies; nobody else can see yours.</p>
   <div class="stub">
     <div class="l"><div class="lbl">Net saved with A-List</div><div class="big" id="net">—</div>
       <div class="bar"><i id="costbar" style="width:0"></i></div>
@@ -96,10 +95,12 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 
 <section class="band"><div class="wrap">
   <div class="ctl">
-    <button id="sync" class="owner-only">Refresh</button>
+    <button id="sync">Find my movies</button>
+    <button id="add" class="ghost">Add a movie</button>
     <button id="install" class="ghost" hidden>Install as app</button>
-    <label class="owner-only">Monthly cost ($)<input id="price" type="number" step="0.01" min="0" style="width:120px"></label>
-    <label class="owner-only">Member since<input id="since" type="date"></label>
+    <label>Monthly cost ($)<input id="price" type="number" step="0.01" min="0" style="width:120px"></label>
+    <label>Member since<input id="since" type="date"></label>
+    <label>Google Sheet link (optional)<input id="sheet" type="url" placeholder="Found by name if empty" style="width:240px"></label>
   </div>
   <div id="status" role="status"></div>
   <form class="find" id="find">
@@ -128,7 +129,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   </form>
   <div class="grid" id="grid"><div class="empty">Loading…</div></div>
   <h2 style="margin-top:36px">Auditoriums</h2>
-  <p class="lbl owner-only" style="margin:-6px 0 12px">From your AMC emails. Star the ones you like; add screen size or notes.</p>
+  <p class="lbl" style="margin:-6px 0 12px">From your AMC emails. Star the ones you like; add screen size or notes.</p>
   <div id="auds"></div>
   <h2 style="margin-top:36px">Saved by month</h2>
   <div class="months" id="months"></div>
@@ -138,20 +139,24 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 <script src="parse.js"></script>
 <script>
 {
-const SHEET = '1csS--V6njbJ6rmr8Xt0LPBNCSwI_93vkLqzRjWFMfb8';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = n => (n < 0 ? '−$' : '$') + Math.abs(n).toFixed(2);
 const norm = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '');
 const num = s => parseFloat(String(s).replace(/[^\d.]/g, '')) || 0;
-const KEY = 'amc.sheet.v1', SET = 'amc.settings.v1';
-const load = k => { try { return JSON.parse(localStorage.getItem(k)) || null } catch { return null } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
-let cache = load(KEY) || { rows: [], at: 0 };
-let settings = load(SET) || {};
-let mail = load('amc.mail.v1') || { rows: {}, cancelled: [], cancelIds: [] };
-let favs = {}; // "theatre|aud" -> {fav, note}, kept in the artifact db
-let movies = {}, list = [];
+// Everything below is one person's: browser copies are keyed by their claude.ai id, the lasting copy is their private db folder.
+let uid = 'local';
+const LS = k => `ft.${uid}.${k}`;
+const load = k => { try { return JSON.parse(localStorage.getItem(LS(k))) || null } catch { return null } };
+const save = (k, v) => { try { localStorage.setItem(LS(k), JSON.stringify(v)) } catch {} };
+const freshMail = () => ({ rows: {}, member: {}, cancelled: [], cancelIds: [], at: 0 });
+let cache, settings, mail, favs = {}, manual = []; // favs: "theatre|aud" -> {fav, note}; manual: movies added by hand
+function loadLocal() { cache = load('sheet') || { rows: [], at: 0 }; settings = load('settings') || {}; mail = { ...freshMail(), ...load('mail') };
+  favs = load('favs') || {}; manual = load('manual') || [] }
+loadLocal();
+let movies = {}, list = [], shown = [];
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` };
+const r2 = n => Math.round(n * 100) / 100;
 
 const monthKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const toD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) };
@@ -201,8 +206,24 @@ const SPECIAL = /early access|screen unseen|sunrise|premium|q&a|anniversary|enco
   const keep = mail; mail = { rows: { a: { order: '1', date: '11/14/2026', title: 'Dune: Part Two' }, b: { order: '2', date: '11/14/2026', title: 'Dune' } }, cancelled: [] };
   const t = [{ title: 'Dune: Part One Reissue (2026)', date: '2026-11-14' }, { title: 'Dune: Part Two Reissue (2026)', date: '2026-11-14' }, { title: 'X', date: '2026-01-01' }];
   join(t); console.assert(t[1].mail.order === '1' && t[2].mail === null, 'join self-check'); mail = keep }
-// first A-List charge email: 7/31/2026, $25.99 + tax
-const DEF_PRICE = 27.87, DEF_SINCE = '2026-07-31';
+// No sheet: each AMC email that isn't cancelled and whose show has started is a movie seen.
+function mailRows() {
+  const cancelled = new Set(mail.cancelled), today = todayIso();
+  return Object.values(mail.rows).filter(e => e && !cancelled.has(e.order) && isoOf(e.date) <= today)
+    .map(e => ({ title: e.title, date: isoOf(e.date), format: e.format || 'Standard', ticket: e.saved, fee: e.fee, total: r2(e.saved + e.fee), mail: e }));
+}
+const upcoming = () => { const c = new Set(mail.cancelled), t = todayIso(); return Object.values(mail.rows).filter(e => e && !c.has(e.order) && isoOf(e.date) > t).length };
+// Sheet rows (joined to emails) if the person keeps a sheet, else their emails; plus movies they added by hand.
+function allRows() {
+  let rs = cache.rows;
+  if (rs.length) join(rs); else rs = mailRows();
+  return [...rs, ...manual.map(m => ({ ...m, manual: true }))];
+}
+// A-List cost from the person's membership receipt emails: first charge date, latest amount.
+function detected() {
+  const ms = Object.values(mail.member || {}).filter(Boolean).map(m => ({ ...m, iso: isoOf(m.date) })).sort((a, b) => a.iso.localeCompare(b.iso));
+  return ms.length ? { price: ms[ms.length - 1].total, since: ms[0].iso } : {};
+}
 
 // Sheet text (markdown table from Drive) -> rows. Fixes typo'd years using the row before.
 function parseSheet(text) {
@@ -238,15 +259,21 @@ console.assert(monthsBetween(new Date(2026, 6, 31), new Date(2026, 8, 30)) === 3
   && monthsBetween(new Date(2026, 6, 31), new Date(2026, 11, 10)) === 5 && monthsBetween(new Date(2026, 7, 1), new Date(2026, 6, 1)) === 0, 'monthsBetween self-check');
 
 function render() {
-  const rows = cache.rows, now = new Date();
-  if (!viewer) join(rows);
+  const rows = shown = allRows(), now = new Date();
   if (dock) dock.setBadge(String(rows.filter(r => r.date.startsWith(monthKey(now))).length || '')).catch(() => {});
-  const price = settings.price ?? DEF_PRICE, since = settings.since || DEF_SINCE;
-  $('price').value = price; $('since').value = since;
+  const det = detected(), first = rows.reduce((m, r) => (!m || r.date < m ? r.date : m), '');
+  const price = settings.price ?? det.price ?? null, since = settings.since || det.since || first || todayIso();
+  if (document.activeElement !== $('price')) $('price').value = price ?? '';
+  if (document.activeElement !== $('since')) $('since').value = since;
+  if (document.activeElement !== $('sheet')) $('sheet').value = !settings.sheet ? '' : settings.sheet === 'none' ? 'none' : 'https://docs.google.com/spreadsheets/d/' + settings.sheet;
+  $('sheet').placeholder = cache.name ? `Using “${cache.name}”` : 'Found by name if empty';
+  $('sync').textContent = mail.at ? 'Refresh' : 'Find my movies';
   const gross = rows.reduce((s, r) => s + r.total, 0);
-  const months = monthsBetween(toD(since), now), cost = months * price, net = gross - cost;
+  const months = monthsBetween(toD(since), now), cost = months * (price || 0), net = gross - cost;
   $('net').textContent = rows.length ? usd(net) : '—'; $('net').classList.toggle('neg', net < 0);
-  if (rows.length) $('netline').textContent = `${usd(gross)} in tickets + fees saved − ${usd(cost)} membership (${months} mo × ${usd(price)})`;
+  $('netline').textContent = !rows.length ? (mail.at || cache.at ? 'No AMC movies found yet. Add one by hand, or check your Gmail is connected.' : 'Press “Find my movies” to read your AMC emails.')
+    : price == null ? `${usd(gross)} in tickets + fees saved. Enter your monthly A-List cost to see what you really saved.`
+    : `${usd(gross)} in tickets + fees saved − ${usd(cost)} membership (${months} mo × ${usd(price)})`;
   $('costbar').style.width = gross ? Math.min(100, cost / gross * 100) + '%' : '0';
   $('cnt').textContent = rows.length;
   const times = {}; for (const r of rows) times[norm(r.title)] = (times[norm(r.title)] || 0) + 1;
@@ -259,6 +286,7 @@ function render() {
     ['Different films', Object.keys(times).length],
     ['A movie every', rows.length ? (daysIn / rows.length).toFixed(1) + ' days' : '—'],
     ['Biggest save', best ? usd(best.total) : '—', best && best.title],
+    ...(upcoming() ? [['Coming up', upcoming() + ' booked']] : []),
   ].map(([k, v, s]) => `<div class="stat"><span class="lbl">${k}</span><b>${esc(v)}</b>${s ? `<span class="lbl">${esc(s)}</span>` : ''}</div>`).join('');
 
   // filter options come from the data; keep what's picked
@@ -294,7 +322,7 @@ function render() {
     ${times[norm(r.title)] > 1 ? `<span class="rep">Viewing ${r.nth} of ${times[norm(r.title)]}</span>` : ''}
     <div class="pwrap">${posterHTML(r)}</div><div class="meta"><strong>${esc(r.title)}</strong><span>${nice(r.date)}${r.mail ? ' · ' + esc(r.mail.time) : ''}</span><br>
     ${r.mail ? `<span>${esc(r.mail.theatre)} · Aud ${esc(r.mail.auditorium)}${favs[audKey(r.mail)]?.fav ? ' ★' : ''}</span><br>` : ''}
-    <span class="tag">${esc(r.format)}</span>${r.mail?.rating ? `<span class="tag">${esc(r.mail.rating)}</span>` : ''}
+    ${r.format ? `<span class="tag">${esc(r.format)}</span>` : ''}${r.mail?.rating ? `<span class="tag">${esc(r.mail.rating)}</span>` : ''}
     ${r.genres.length ? `<span class="genre">${esc(r.genres.join(' · '))}</span>` : ''}<div class="sv">Saved ${usd(r.total)}</div></div></button>`).join('')
     : `<div class="empty">${rows.length ? 'No match.' : 'No rows yet.'}</div>`;
 
@@ -303,11 +331,11 @@ function render() {
   const audList = Object.entries(auds).sort((a, b) => b[1].n - a[1].n);
   const matched = rows.filter(r => r.mail).length;
   $('auds').innerHTML = audList.map(([k, a]) => `<div class="aud">
-    <button class="star" data-k="${esc(k)}" aria-pressed="${!!favs[k]?.fav}"${viewer ? ' disabled' : ''} aria-label="Favorite auditorium ${esc(a.e.auditorium)}">★</button>
+    <button class="star" data-k="${esc(k)}" aria-pressed="${!!favs[k]?.fav}" aria-label="Favorite auditorium ${esc(a.e.auditorium)}">★</button>
     <div><b>Auditorium ${esc(a.e.auditorium)} · ${a.n} visit${a.n > 1 ? 's' : ''}</b><span class="lbl">${esc(a.e.theatre)} · ${esc([...a.fmts].join(', '))}</span></div>
-    <input data-k="${esc(k)}" value="${esc(favs[k]?.note || '')}" placeholder="${viewer ? '' : 'Screen size, notes'}"${viewer ? ' readonly' : ''} aria-label="Notes for auditorium ${esc(a.e.auditorium)}"></div>`).join('')
+    <input data-k="${esc(k)}" value="${esc(favs[k]?.note || '')}" placeholder="Screen size, notes" aria-label="Notes for auditorium ${esc(a.e.auditorium)}"></div>`).join('')
     || '<div class="empty">No AMC emails read yet.</div>';
-  if (rows.length && matched < rows.length) $('auds').insertAdjacentHTML('beforeend', `<p class="lbl">${rows.length - matched} sheet rows had no matching AMC email (no auditorium info).</p>`);
+  if (rows.length && matched < rows.length) $('auds').insertAdjacentHTML('beforeend', `<p class="lbl">${rows.length - matched} movies have no AMC email or auditorium yet.</p>`);
   const th = {}; for (const [, a] of audList) th[a.e.theatre] = (th[a.e.theatre] || 0) + a.n;
   const topTh = Object.entries(th).sort((a, b) => b[1] - a[1])[0];
   if (audList.length) $('stats').insertAdjacentHTML('beforeend', `<div class="stat"><span class="lbl">Top auditorium</span><b>Aud ${esc(audList[0][1].e.auditorium)} (${audList[0][1].n}×)</b><span class="lbl">${esc(audList[0][1].e.theatre)}</span></div>
@@ -325,17 +353,20 @@ function openDetail(r) {
   const e = r.mail || {}, fav = e.theatre && favs[audKey(e)];
   const rows = [['Seen', nice(r.date) + (e.time ? ' · ' + e.time : '')], ['Theatre', e.theatre], ['Address', e.address],
     ['Auditorium', e.auditorium && e.auditorium + (fav?.fav ? ' ★ favorite' : '')], ['Screen notes', fav?.note], ['Seats', e.seats],
-    ['Format', r.format + (e.format && e.format !== r.format ? ` (${e.format})` : '')], ['Rating', e.rating], ['Tickets', e.tickets],
+    ['Format', (r.format || '') + (e.format && e.format !== r.format ? ` (${e.format})` : '')], ['Rating', e.rating], ['Tickets', e.tickets],
     ['Ticket saved', usd(r.ticket)], ['Fee saved', usd(r.fee)], ['Total saved', usd(r.total)],
     ['Genre', (r.genres || []).join(', ')], ['Time of day', r.tod],
     ['Order #', e.order], ['Booked', e.orderDate], ['Film', m.wiki], ['Released', m.year]].filter(x => x[1]);
-  const all = cache.rows.filter(x => norm(x.title) === norm(r.title));
+  const all = shown.filter(x => norm(x.title) === norm(r.title));
   if (all.length > 1) rows.push(['All viewings', all.map(x => nice(x.date) + ' · ' + x.format).join(', ')]);
   $('dlg').innerHTML = `<div class="dl"><div class="pwrap">${posterHTML(r)}</div><div class="in"><h2>${esc(r.title)}</h2>
    ${m.plot ? `<p>${esc(m.plot)}</p>` : ''}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-   ${m.url && /^https:\/\//.test(m.url) ? `<p><a href="${esc(m.url)}" target="_blank" rel="noopener">More on Wikipedia</a></p>` : ''}</div></div>
+   ${m.url && /^https:\/\//.test(m.url) ? `<p><a href="${esc(m.url)}" target="_blank" rel="noopener">More on Wikipedia</a></p>` : ''}
+   ${r.manual ? '<p><button class="ghost del">Remove this movie</button></p>' : ''}</div></div>
    <button class="x" aria-label="Close">✕</button>`;
   $('dlg').querySelector('.x').onclick = () => $('dlg').close();
+  const del = $('dlg').querySelector('.del');
+  if (del) del.onclick = () => { manual = manual.filter(m => m.id !== r.id); save('manual', manual); dbDel('m-' + r.id); $('dlg').close(); render() };
   $('dlg').showModal();
 }
 document.addEventListener('click', e => { const c = e.target.closest('.card'); if (c) openDetail(list[+c.dataset.i]) });
@@ -343,15 +374,20 @@ $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').cl
 $('find').addEventListener('input', render);
 $('find').addEventListener('submit', e => e.preventDefault());
 $('find').addEventListener('reset', () => setTimeout(render)); // after the form clears
-const saveFav = () => publish(true);
-$('auds').addEventListener('click', e => { const b = e.target.closest('.star'); if (!b || viewer) return;
-  const k = b.dataset.k; favs[k] = { ...favs[k], fav: !favs[k]?.fav }; render(); saveFav(k) });
+$('auds').addEventListener('click', e => { const b = e.target.closest('.star'); if (!b) return;
+  const k = b.dataset.k; favs[k] = { ...favs[k], fav: !favs[k]?.fav }; render(); savePrefs() });
 // keep typed notes in favs as they're typed so a re-render can't wipe them; save on change
-$('auds').addEventListener('input', e => { const k = e.target.dataset.k; if (k && !viewer && e.target.tagName === 'INPUT') favs[k] = { ...favs[k], note: e.target.value } });
-$('auds').addEventListener('change', e => { const k = e.target.dataset.k; if (!k || viewer || e.target.tagName !== 'INPUT') return;
-  favs[k] = { ...favs[k], note: e.target.value.trim() }; saveFav(k) });
-$('price').onchange = () => { const v = parseFloat($('price').value); settings.price = isNaN(v) || v < 0 ? undefined : v; save(SET, settings); render(); publish() };
-$('since').onchange = () => { settings.since = $('since').value || undefined; save(SET, settings); render(); publish() };
+$('auds').addEventListener('input', e => { const k = e.target.dataset.k; if (k && e.target.tagName === 'INPUT') favs[k] = { ...favs[k], note: e.target.value } });
+$('auds').addEventListener('change', e => { const k = e.target.dataset.k; if (!k || e.target.tagName !== 'INPUT') return;
+  favs[k] = { ...favs[k], note: e.target.value.trim() }; savePrefs() });
+$('price').onchange = () => { const v = parseFloat($('price').value); settings.price = isNaN(v) || v < 0 ? null : v; savePrefs(); render() };
+$('since').onchange = () => { settings.since = $('since').value || null; savePrefs(); render() };
+// Sheet link -> file id; "none" turns the sheet off; empty -> look for one by name
+const sheetId = v => /^none$/i.test(v) ? 'none' : (v.match(/\/d\/([\w-]{20,})/) || [])[1] || (/^[\w-]{25,}$/.test(v) ? v : null);
+console.assert(sheetId('https://docs.google.com/spreadsheets/d/1csS--V6njbJ6rmr8Xt0LPBNCSwI_93vkLqzRjWFMfb8/edit') === '1csS--V6njbJ6rmr8Xt0LPBNCSwI_93vkLqzRjWFMfb8' && sheetId('none') === 'none' && sheetId('hello') === null, 'sheetId self-check');
+$('sheet').onchange = () => { const v = $('sheet').value.trim(), id = v ? sheetId(v) : null;
+  if (v && !id) { say('That doesn’t look like a Google Sheet link. Paste the link from your browser’s address bar, or type none.'); return }
+  settings.sheet = id; cache = { rows: [], at: 0 }; save('sheet', cache); savePrefs(); sync() };
 
 const say = s => $('status').textContent = s;
 const errText = (e, what) => { const s = (e && e.server) || what;
@@ -379,7 +415,7 @@ async function bodies(mcp, todo, each) {
 }
 async function syncMail(mcp) {
   const all = await ids(mcp, 'from:email.amctheatres.com subject:"Order Number"');
-  await bodies(mcp, all.filter(id => !(id in mail.rows)), (id, b) => { mail.rows[id] = parseOrder(b) || false; save('amc.mail.v1', mail) });
+  await bodies(mcp, all.filter(id => !(id in mail.rows)), (id, b) => { mail.rows[id] = parseOrder(b) || false; const m = parseMembership(b); if (m) mail.member[id] = m; save('mail', mail) });
   // shortcut: a cancel email counts if any 10-digit number in it is a known order number; recheck if AMC changes wording
   const known = new Set(Object.values(mail.rows).filter(Boolean).map(r => r.order));
   const cids = await ids(mcp, 'from:email.amctheatres.com (cancel OR cancelled OR canceled OR refund) -subject:"Order Number"');
@@ -387,76 +423,110 @@ async function syncMail(mcp) {
     for (const n of b.match(/\b\d{10}\b/g) || []) if (known.has(n) && !mail.cancelled.includes(n)) mail.cancelled.push(n);
     mail.cancelIds.push(id);
   });
-  save('amc.mail.v1', mail);
+  mail.at = Date.now(); save('mail', mail);
 }
 
 async function sync() {
-  if (!owner) return;
-  $('sync').disabled = true; say('Reading your sheet…');
+  $('sync').disabled = true; say('Reading your AMC emails…');
   const msgs = [];
   try {
     const mcp = await claude.use('mcp');
-    if (!mcp) { msgs.push('Live data only works inside claude.ai. Showing last saved copy.'); return }
-    try {
-      const p = (await mcp.callTool('Google Drive', 'read_file_content', { fileId: SHEET })).payload || {};
-      const { rows, fixed } = parseSheet(String(p.fileContent || ''));
-      if (!rows.length) msgs.push('No movie rows found in the sheet.');
-      else { cache = { rows, at: Date.now() }; save(KEY, cache); msgs.push(`Loaded ${rows.length} sheet rows.`) }
-      if (fixed.length) msgs.push(`Year looks wrong in sheet for: ${fixed.join(', ')} (used the row above's year).`);
-    } catch (e) { msgs.push(errText(e, 'Google Drive')) }
+    if (!mcp) { msgs.push('Gmail can’t be reached from here. You can still add movies with “Add a movie”.'); return }
+    try { await syncMail(mcp); msgs.push(`Found ${Object.values(mail.rows).filter(Boolean).length} AMC orders in your Gmail.`) } catch (e) { msgs.push(errText(e, 'Gmail')) }
     render();
-    try { await syncMail(mcp); msgs.push('AMC emails up to date.') } catch (e) { msgs.push(errText(e, 'Gmail')) }
-  } finally { say(msgs.join(' ') + ` · ${new Date().toLocaleString()}`); $('sync').disabled = false; render(); publish() }
+    if (settings.sheet === 'none') { cache = { rows: [], at: Date.now() }; save('sheet', cache); return }
+    try {
+      let id = settings.sheet, name = '';
+      if (!id) { // look for the person's own A-List sheet by name
+        const f = ((await mcp.callTool('Google Drive', 'search_files', { query: "title contains 'A-List' and mimeType = 'application/vnd.google-apps.spreadsheet'", excludeContentSnippets: true })).payload || {}).files || [];
+        const hit = f.find(x => /saving|log|movie|track/i.test(x.title || '')) || f[0]; if (hit) { id = hit.id; name = hit.title || '' } }
+      if (!id) { cache = { rows: [], at: Date.now() }; save('sheet', cache); return }
+      say('Reading your Google Sheet…');
+      const p = (await mcp.callTool('Google Drive', 'read_file_content', { fileId: id })).payload || {};
+      const { rows, fixed } = parseSheet(String(p.fileContent || ''));
+      cache = { rows, at: Date.now(), name }; save('sheet', cache);
+      msgs.push(rows.length ? `Using ${rows.length} movies from your sheet${name ? ` “${name}”` : ''}.` : 'Your sheet has no movie rows I can read (Movie | Date | Format | Ticket saved | Fee saved), so movies come from your emails.');
+      if (fixed.length) msgs.push(`Year looks wrong in your sheet for: ${fixed.join(', ')} (used the row above's year).`);
+    } catch (e) { if (settings.sheet) msgs.push(errText(e, 'Google Drive')) } // no sheet asked for: emails are enough
+  } finally { say(msgs.join(' ') + ` · ${new Date().toLocaleString()}`); $('sync').disabled = false; render() }
 }
 $('sync').onclick = sync;
 
-// Sharing: the owner's copy writes a public snapshot; everyone else reads it live. No order numbers or prices paid leave the owner's browser.
-let owner = false, viewer = false, dock = null, lastPub = '';
-const PUB = 'public/log';
-const MAIL_KEEP = ['title', 'date', 'time', 'theatre', 'address', 'auditorium', 'seats', 'rating', 'format', 'tickets'];
-function snapshot() {
-  return { rows: cache.rows.map(r => ({ title: r.title, date: r.date, format: r.format, ticket: r.ticket, fee: r.fee, total: r.total,
-      mail: r.mail ? Object.fromEntries(MAIL_KEEP.map(k => [k, r.mail[k] ?? ''])) : null })),
-    favs, settings: { price: settings.price ?? null, since: settings.since ?? null } };
+// Each person's lasting copy: their private db folder data/users/<id> (not even the page owner can read it).
+// Docs: {kind:'prefs', favs, settings} and one {kind:'movie', ...} per movie added by hand.
+let db = null, base = '', dock = null, prefTimer, lastPrefs = '';
+const keepMsg = () => say('Could not save to your account just now; it is kept in this browser.');
+function savePrefs() {
+  save('favs', favs); save('settings', settings);
+  clearTimeout(prefTimer);
+  prefTimer = setTimeout(async () => {
+    const d = { kind: 'prefs', favs, settings }, j = JSON.stringify(d);
+    if (!db || j === lastPrefs) return; // one write per real change
+    try { await db.collection(base).doc('prefs').set(d); lastPrefs = j } catch { keepMsg() }
+  }, 800);
 }
-let pubTimer;
-function publish(now) {
-  if (!owner || !cache.rows.length) return;
-  clearTimeout(pubTimer);
-  pubTimer = setTimeout(async () => {
-    const snap = snapshot(), json = JSON.stringify(snap);
-    if (json === lastPub) return; // one write per real change
-    try { const db = await claude.use('db'); if (!db) return; await db.doc(PUB).set({ ...snap, at: Date.now() }); lastPub = json }
-    catch { say('Could not save your shared copy right now. It will retry on the next change.') }
-  }, now ? 0 : 1500);
-}
-function applySnap(d) {
-  cache = { rows: (d.rows || []).map(r => ({ ...r })), at: d.at || 0 };
-  favs = { ...(d.favs || {}) };
-  if (!owner) settings = { price: d.settings?.price ?? undefined, since: d.settings?.since ?? undefined };
-}
+const dbSet = (k, v) => db && db.collection(base).doc(k).set(v).catch(keepMsg);
+const dbDel = k => db && db.collection(base).doc(k).delete().catch(keepMsg);
+
+// Add a movie by hand, or from a pasted AMC email (for anyone whose Gmail can't connect)
+$('add').onclick = () => {
+  $('dlg').innerHTML = `<form class="addf" id="addf"><h2>Add a movie</h2>
+    <label class="lbl">Paste an AMC order email (optional)<textarea id="a-paste" placeholder="Paste the whole email text here, then press Fill in"></textarea></label>
+    <div class="row"><button type="button" class="ghost" id="a-fill">Fill in from email</button><span id="a-msg" class="lbl" role="status"></span></div>
+    <div class="fgrid">
+      <label class="wide">Title<input id="a-title" required></label>
+      <label>Date seen<input id="a-date" type="date" required></label>
+      <label>Showtime<input id="a-time" placeholder="7:00 PM"></label>
+      <label>Theatre<input id="a-theatre" placeholder="AMC …"></label>
+      <label>Auditorium<input id="a-aud"></label>
+      <label>Seats<input id="a-seats"></label>
+      <label>Format<input id="a-format" placeholder="IMAX, Dolby…"></label>
+      <label>Ticket saved ($)<input id="a-ticket" type="number" step="0.01" min="0"></label>
+      <label>Fee saved ($)<input id="a-fee" type="number" step="0.01" min="0"></label>
+    </div>
+    <div class="row"><button>Save movie</button><button type="button" class="ghost" id="a-cancel">Cancel</button></div></form>`;
+  let parsed = null; const v = id => $(id).value.trim();
+  $('a-cancel').onclick = () => $('dlg').close();
+  $('a-fill').onclick = () => {
+    parsed = parseOrder($('a-paste').value);
+    if (!parsed) { $('a-msg').textContent = 'Couldn’t read that. Paste the full AMC order email, or fill in the boxes.'; $('a-msg').classList.add('err'); return }
+    $('a-msg').classList.remove('err'); $('a-msg').textContent = 'Filled in. Check it, then save.';
+    for (const [id, x] of [['a-title', parsed.title], ['a-date', isoOf(parsed.date)], ['a-time', parsed.time], ['a-theatre', parsed.theatre], ['a-aud', parsed.auditorium],
+      ['a-seats', parsed.seats], ['a-format', parsed.format], ['a-ticket', parsed.saved], ['a-fee', parsed.fee]]) $(id).value = x ?? '';
+  };
+  $('addf').onsubmit = e => { e.preventDefault();
+    const ticket = num($('a-ticket').value), fee = num($('a-fee').value);
+    const mailOf = v('a-theatre') && v('a-aud') ? { ...(parsed || {}), order: '', title: v('a-title'), time: v('a-time'), theatre: v('a-theatre'), auditorium: v('a-aud'), seats: v('a-seats'),
+      format: v('a-format'), rating: parsed?.rating || '', address: parsed?.address || '', tickets: parsed?.tickets || '' } : null;
+    const m = { kind: 'movie', id: Date.now().toString(36), title: v('a-title'), date: v('a-date'), format: v('a-format'), ticket, fee, total: r2(ticket + fee), mail: mailOf };
+    manual.push(m); save('manual', manual); dbSet('m-' + m.id, m); $('dlg').close(); render(); say(`Added ${m.title}.`) };
+  $('dlg').showModal(); $('a-paste').focus();
+};
 
 async function boot() {
   fetch('movies.json').then(r => r.json()).then(j => { movies = j; render() }).catch(() => {});
   render();
-  if (!window.claude) { if (cache.at) say(`Last loaded ${new Date(cache.at).toLocaleString()}.`); return }
-  const [user, db] = await Promise.all([claude.use('user'), claude.use('db')]);
-  owner = user ? !!(await user.isOwner().catch(() => false)) : false;
-  viewer = !owner; document.body.classList.toggle('viewer', viewer);
-  if (owner) {
-    // favorites/notes and settings live in the shared doc; fall back to the older private doc
-    try { const s = await db?.doc(PUB).get(); if (s?.exists) { const d = s.data(); favs = { ...(d.favs || {}) };
-        if (!load(SET) && d.settings) settings = { price: d.settings.price ?? undefined, since: d.settings.since ?? undefined } }
-      else { const o = await db?.doc('app/favs').get(); if (o?.exists) favs = { ...(o.data().favs || {}) } } } catch {}
-    render(); sync();
-  } else if (db) {
-    say('Loading shared movie log…');
-    const t = setTimeout(() => say('Still waiting for the shared movie log…'), 10000);
-    db.doc(PUB).onSnapshot(s => { clearTimeout(t);
-      if (!s.exists) { say('Nothing shared yet.'); return }
-      applySnap(s.data()); render(); say(`Live · updated ${new Date(cache.at).toLocaleString()}`) },
-      () => { clearTimeout(t); say('Could not load the shared movie log.') });
-  } else say('Sign in to claude.ai to see this movie log.');
+  if (!window.claude) { if (mail.at) say(`Last loaded ${new Date(mail.at).toLocaleString()}.`); return }
+  const [user, d] = await Promise.all([claude.use('user'), claude.use('db')]);
+  const id = user ? await user.id().catch(() => null) : null;
+  if (id && d) {
+    uid = id; base = 'data/users/' + id; loadLocal(); render();
+    say('Loading your movies…');
+    const t = setTimeout(() => say('Still loading your saved movies…'), 10000);
+    try {
+      const snap = await d.collection(base).get(); clearTimeout(t);
+      let prefs = null; const ms = [];
+      for (const x of snap.docs || []) { const v = x.data(); if (v.kind === 'prefs') prefs = v; else if (v.kind === 'movie') ms.push({ ...v }) }
+      db = d;
+      if (prefs) { favs = { ...(prefs.favs || {}) }; settings = { ...(prefs.settings || {}) }; lastPrefs = JSON.stringify({ kind: 'prefs', favs, settings }); save('favs', favs); save('settings', settings) }
+      else if (!snap.metadata?.fromCache && await user.isOwner().catch(() => false)) { // page owner: bring over favorites and cost from the old shared copy once
+        const o = await d.doc('public/log').get().catch(() => null);
+        if (o?.exists) { const v = o.data(); favs = { ...(v.favs || {}), ...favs }; settings = { price: v.settings?.price ?? null, since: v.settings?.since ?? null, ...settings }; savePrefs() } }
+      if (ms.length) { manual = ms.sort((a, b) => a.id.localeCompare(b.id)); save('manual', manual) }
+    } catch { clearTimeout(t); db = d; say('Could not load your saved movies; showing this browser’s copy.') }
+  } else say('Sign in to claude.ai to keep your movies on every device. For now they’re saved in this browser.');
+  render();
+  if (mail.at || cache.at) sync(); else if (db) say('Press “Find my movies” to read your AMC emails, or add movies by hand.');
   installButton();
 }
 
