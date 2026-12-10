@@ -2,10 +2,10 @@
 export default {
   // Firebase console → Project settings → Your apps → Web app → "firebaseConfig"
   firebase: {
-    apiKey: 'YOUR_API_KEY',
-    authDomain: 'YOUR_PROJECT.firebaseapp.com',
-    projectId: 'YOUR_PROJECT',
-    appId: 'YOUR_APP_ID',
+    apiKey: 'AIzaSyDeWQsYAv11vHruGi6TU8-TAiAu6yjspN4',
+    authDomain: 'film-tracker-5ddd3.firebaseapp.com',
+    projectId: 'film-tracker-5ddd3',
+    appId: '1:552291092788:web:8e3849c7018870512afd61',
   },
   // Google Cloud console → APIs & Services → Credentials → "Web client (auto created by Google Service)" → Client ID
   googleClientId: 'YOUR_CLIENT_ID.apps.googleusercontent.com',
