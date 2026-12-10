@@ -1,0 +1,19 @@
+# Puts Film Tracker online whenever film-tracker/ changes on this branch.
+name: Deploy Film Tracker
+on:
+  push:
+    branches: [claude/dazzling-ramanujan-rd2zeg]
+    paths: ['film-tracker/**']
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_FILM_TRACKER_5DDD3 }}
+          projectId: film-tracker-5ddd3
+          channelId: live
+          entryPoint: film-tracker

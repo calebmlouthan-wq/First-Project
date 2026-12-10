@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Film Tracker</title>
+<meta name="description" content="Track every AMC movie you see: posters, theatres, auditoriums, seats and how much A-List saves you.">
+<meta name="theme-color" content="#7d0a1d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Film Tracker">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a fan's private ledger, warm and a bit showy.
+   IDEA: a cinema ticket stub + lobby poster wall.
+   PICTURE: big torn ticket holding the net-saved figure.
+   COLOUR and TYPE: theatre black/red, popcorn gold accent; Oswald marquee + Inter.
+   LAYOUT: stub band, stats strip, filter panel, poster grid, auditoriums, month bars. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f1ea,#0d0b0c);--ink:light-dark(#1b1416,#f3ece4);--mut:light-dark(#6b5f60,#a99c98);
+--red:#c8102e;--deep:light-dark(#7d0a1d,#5a0614);--gold:#f5b82e;--card:light-dark(#fff,#1a1517);--line:light-dark(#e3d9cf,#2c2326)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:Oswald,Impact,sans-serif;font-weight:700;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,52px)}h2{font-size:28px;margin-bottom:14px}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:linear-gradient(160deg,var(--deep),#1a0207);color:#fff}
+.hero p{color:#e8d6d6;max-width:60ch}
+.stub{margin-top:24px;display:grid;grid-template-columns:minmax(0,1fr) 170px;background:var(--gold);color:#1b1416;border-radius:14px;
+ box-shadow:0 18px 40px rgba(0,0,0,.45);position:relative;overflow:hidden}
+.stub::before,.stub::after{content:"";position:absolute;right:158px;width:24px;height:24px;border-radius:50%;background:#2a040c}
+.stub::before{top:-12px}.stub::after{bottom:-12px}
+.stub .l{padding:24px clamp(18px,3vw,36px)}.stub .r{border-left:3px dashed rgba(0,0,0,.35);padding:24px 18px;display:grid;align-content:center;gap:4px;font-size:14px}
+.big{font-size:clamp(56px,11vw,120px);letter-spacing:-1px}
+.neg{color:var(--red)}
+.lbl{font-size:14px;color:inherit;opacity:.75}
+.bar{height:14px;border-radius:7px;background:rgba(0,0,0,.18);overflow:hidden;margin:10px 0 6px;max-width:520px}
+.bar i{display:block;height:100%;background:var(--red)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px}
+.stat{background:rgba(255,255,255,.08);border-radius:10px;padding:12px 14px}.stat b{display:block;font:700 24px Oswald,sans-serif;overflow-wrap:anywhere}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:18px}
+label{font-size:14px;color:var(--mut);display:grid;gap:4px}
+input,select,button{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px}
+button{background:var(--red);color:#fff;border:0;font-weight:600;cursor:pointer}button:disabled{opacity:.6}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#status{font-size:14px;color:var(--mut);min-height:22px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer;text-align:left;padding:0;color:var(--ink);font-weight:400;display:flex;flex-direction:column;position:relative}
+.card:hover .poster{transform:scale(1.03)}
+.pwrap{aspect-ratio:2/3;overflow:hidden;background:#222}
+.poster{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s}
+.fall{width:100%;height:100%;display:grid;place-items:center;padding:14px;text-align:center;color:#fff;font:700 22px/1.1 Oswald,sans-serif}
+.meta{padding:10px 12px 12px;font-size:14px}.meta strong{display:block;font-size:16px;line-height:1.25}
+.meta span{color:var(--mut)}.sv{color:var(--red);font-weight:600;white-space:nowrap}
+.tag{display:inline-block;font-size:13px;border:1px solid var(--line);border-radius:5px;padding:0 5px;margin-right:4px}
+.rep{position:absolute;top:8px;left:8px;background:var(--gold);color:#1b1416;font:700 14px Oswald,sans-serif;padding:2px 8px;border-radius:12px}
+.months div{display:grid;grid-template-columns:90px minmax(0,1fr) 90px;gap:10px;align-items:center;font-size:14px;margin:4px 0}
+.months i{display:block;height:16px;background:var(--red);border-radius:4px}.months span:last-child{text-align:right;white-space:nowrap}
+dialog{border:0;border-radius:14px;padding:0;max-width:720px;width:calc(100% - 24px);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.dl{display:grid;grid-template-columns:220px minmax(0,1fr)}.dl .pwrap{aspect-ratio:auto;min-height:330px}
+.dl .in{padding:20px}.dl dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px}.dl dt{color:var(--mut)}.dl dd{margin:0}
+.x{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);min-height:40px}
+.empty{color:var(--mut);padding:20px 0}
+.ef{display:grid;gap:10px;max-width:420px;margin-top:22px}.ef label{color:#e8d6d6}.ef .row{display:flex;flex-wrap:wrap;gap:10px}.gate .ghost{color:#fff;border-color:#fff}#e-msg{min-height:22px;margin:0}
+.out .app,.gate{display:none}.out .gate{display:block}.gate .btn{margin-top:18px}
+.who{font-size:14px;color:#e8d6d6;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}.who button{min-height:36px;padding:4px 12px}
+footer{font-size:13px;color:var(--mut);padding:24px max(5vw,16px) 40px;max-width:1240px;margin:0 auto}
+.addf{padding:20px;display:grid;gap:12px}.addf .fgrid{gap:10px}.addf textarea{font:inherit;font-size:16px;width:100%;min-height:110px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 12px}
+.addf .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.err{color:#ff8a8a}
+.find{background:var(--card);border:1px solid var(--line);border-top:6px solid var(--red);border-radius:12px;padding:18px clamp(14px,2.5vw,24px);margin:8px 0 24px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.fgrid .wide{grid-column:1/-1}
+.fgrid select,.fgrid input{width:100%}
+.checks{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:14px}
+.chk{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px;min-height:44px}.chk input{min-height:0;width:20px;height:20px;accent-color:var(--red)}
+.ghost{background:none;color:var(--red);border:1px solid var(--red)}
+.genre{display:block;font-size:13px;color:var(--mut);margin-top:2px}
+.aud{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,220px);gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.aud b{font:700 20px Oswald,sans-serif}.aud .lbl{display:block}
+.star{background:none;color:var(--mut);font-size:26px;padding:0;min-height:44px;min-width:44px}.star[aria-pressed=true]{color:var(--gold)}
+.aud input{width:100%}
+@media(max-width:600px){.aud{grid-template-columns:44px minmax(0,1fr)}.aud input{grid-column:2}}
+@media(max-width:600px){.stub{grid-template-columns:1fr}.stub .r{border-left:0;border-top:3px dashed rgba(0,0,0,.35)}.stub::before,.stub::after{display:none}
+.dl{grid-template-columns:1fr}.dl .pwrap{min-height:0;aspect-ratio:2/3;max-height:340px}.months div{grid-template-columns:70px minmax(0,1fr) 72px}}
+@media(prefers-reduced-motion:reduce){.poster{transition:none}}
+</style>
+</head>
+<body class="out">
+<section class="band hero"><div class="wrap">
+  <h1>Film Tracker</h1>
+  <div class="gate">
+    <p>Every AMC movie you see, found in your Gmail or added in a few taps: posters, theatres, auditoriums, seats, showtimes, and how much A-List really saves you. Your movies are private to you.</p>
+    <p id="setup" hidden>This copy of Film Tracker isn’t set up yet: fill in <code>config.js</code> (see README).</p>
+    <button id="signin" class="btn">Sign in with Google</button>
+    <form id="ef" class="ef">
+      <p style="margin:0">No Google account? Use any email (AOL, Yahoo, iCloud…):</p>
+      <label>Email<input id="e-mail" type="email" autocomplete="email" required></label>
+      <label>Password<input id="e-pass" type="password" autocomplete="current-password" minlength="6" required></label>
+      <div class="row"><button>Sign in</button><button type="button" class="ghost" id="e-new">Create account</button><button type="button" class="ghost" id="e-reset">Forgot password</button></div>
+      <p id="e-msg" role="status"></p>
+    </form>
+  </div>
+  <div class="app">
+    <div class="who"><span id="who"></span><button id="signout" class="ghost" style="color:#fff;border-color:#fff">Sign out</button></div>
+    <div class="stub">
+      <div class="l"><div class="lbl">Net saved with A-List</div><div class="big" id="net">—</div>
+        <div class="bar"><i id="costbar" style="width:0"></i></div>
+        <div class="lbl" id="netline">Loading…</div></div>
+      <div class="r"><span>ADMIT ONE</span><b id="cnt" style="font:700 40px Oswald,sans-serif">0</b><span>movies seen</span></div>
+    </div>
+    <div class="stats" id="stats"></div>
+  </div>
+</div></section>
+
+<section class="band app"><div class="wrap">
+  <div class="ctl">
+    <button id="sync">Connect Gmail</button>
+    <button id="add" class="ghost">Add a movie</button>
+    <button id="install" class="ghost" hidden>Install app</button>
+    <label>Monthly cost ($)<input id="price" type="number" step="0.01" min="0" style="width:120px"></label>
+    <label>Member since<input id="since" type="date"></label>
+  </div>
+  <div id="status" role="status"></div>
+  <form class="find" id="find">
+    <h2>Find a movie</h2>
+    <div class="fgrid">
+      <label class="wide">Search<input id="q" type="search" placeholder="Title, theatre, seat, genre…"></label>
+      <label>Theatre<select id="f-theatre"></select></label>
+      <label>Auditorium<select id="f-aud"></select></label>
+      <label>Genre<select id="f-genre"></select></label>
+      <label>Format<select id="f-format"></select></label>
+      <label>Rating<select id="f-rating"></select></label>
+      <label>Month<select id="f-month"></select></label>
+      <label>Time of day<select id="f-tod"></select></label>
+      <label>Sort by<select id="sort">
+        <option value="new">Newest first</option><option value="old">Oldest first</option>
+        <option value="saved">Most saved</option><option value="title">Title A–Z</option>
+        <option value="aud">Theatre &amp; auditorium</option></select></label>
+    </div>
+    <div class="checks">
+      <label class="chk"><input type="checkbox" id="f-fav"> Favorite auditoriums only</label>
+      <label class="chk"><input type="checkbox" id="f-rep"> Seen more than once</label>
+      <label class="chk"><input type="checkbox" id="f-early"> Early access &amp; special events</label>
+      <button type="reset" class="ghost">Clear filters</button>
+      <span id="count" class="lbl"></span>
+    </div>
+  </form>
+  <div class="grid" id="grid"><div class="empty">Loading…</div></div>
+  <h2 style="margin-top:36px">Auditoriums</h2>
+  <p class="lbl" style="margin:-6px 0 12px">From your AMC emails. Star the ones you like; add screen size or notes.</p>
+  <div id="auds"></div>
+  <h2 style="margin-top:36px">Saved by month</h2>
+  <div class="months" id="months"></div>
+</div></section>
+<footer>Film data and posters from <a href="https://www.themoviedb.org/">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB. Film Tracker reads your Gmail only to find AMC order emails, and only when you press Connect Gmail or Refresh.</footer>
+
+<dialog id="dlg"></dialog>
+<script src="parse.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
