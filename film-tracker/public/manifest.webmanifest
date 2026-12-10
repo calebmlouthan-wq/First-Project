@@ -1,0 +1,14 @@
+{
+  "name": "Film Tracker",
+  "short_name": "Film Tracker",
+  "description": "Every AMC movie you see, with posters, auditoriums and A-List savings.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d0b0c",
+  "theme_color": "#7d0a1d",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

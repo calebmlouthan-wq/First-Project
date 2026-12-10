@@ -1,0 +1,15 @@
+// Fill these in once (see film-tracker/README.md). All three are meant to sit in a web page; none is a password.
+export default {
+  // Firebase console → Project settings → Your apps → Web app → "firebaseConfig"
+  firebase: {
+    apiKey: 'YOUR_API_KEY',
+    authDomain: 'YOUR_PROJECT.firebaseapp.com',
+    projectId: 'YOUR_PROJECT',
+    appId: 'YOUR_APP_ID',
+  },
+  // Google Cloud console → APIs & Services → Credentials → "Web client (auto created by Google Service)" → Client ID
+  googleClientId: 'YOUR_CLIENT_ID.apps.googleusercontent.com',
+  // themoviedb.org → Settings → API → "API Read Access Token"
+  // shortcut: this token is visible to anyone who opens the page; if it gets abused, move TMDB calls behind a Firebase Function.
+  tmdbToken: 'YOUR_TMDB_READ_TOKEN',
+};
