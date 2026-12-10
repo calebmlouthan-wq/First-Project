@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { SessionMeasureInput } from 'claude-code'
+import type { On, SessionMeasureInput } from 'claude-code'
 
 const BAR = {
   plugin: 'master-bar',
@@ -144,6 +144,7 @@ test('the cache countdown ticks down between turns', async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   on('session.usage', () => ({ value: { startedAt: 0, context: MEASURE.context, rateLimits: MEASURE.rateLimits, promptCache: MEASURE.promptCache } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', () => ({ value: { command: 'master' } }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAR, surface: 'terminal' })
@@ -151,4 +152,39 @@ test('the cache countdown ticks down between turns', async ($, on) => {
   await clock.advance(30 * MIN)
   expect(await texts(ui, /Cache/)).toContain('Cache warm · 30m')
   await ui.unmount()
+})
+
+const RUN = { origin: { kind: 'bridge' }, presentation: { isFullscreen: false, columns: 100 } } as const
+
+function answerRewrite(on: On, isFilled: boolean) {
+  const filled: string[] = []
+  on('session.model', () => ({ value: 'sonnet' }))
+  on('model.complete', () => ({ value: { isAnswered: true as const, text: 'Stronger prompt.', usage: USAGE } }))
+  on('prompt.fill', (_, e) => (filled.push(e.text), { isFilled, text: e.text, cursor: 0 }))
+
+  return filled
+}
+
+test('/master <draft> rewrites the draft and puts it in the box, for the Desktop app', async ($, on) => {
+  const filled = answerRewrite(on, true)
+  const r = await $.command.run({ ...RUN, command: 'master', args: 'fix the login bug' })
+
+  expect(filled).toEqual(['Stronger prompt.'])
+  expect(r.text).toContain('in your prompt box')
+})
+
+test('/master shows the prompt to copy when the box cannot be filled', async ($, on) => {
+  answerRewrite(on, false)
+  const r = await $.command.run({ ...RUN, command: 'master', args: 'fix the login bug' })
+
+  expect(r.text).toContain('Stronger prompt.')
+})
+
+test('/master with no draft says how to use it and makes no call', async ($, on) => {
+  let calls = 0
+  on('model.complete', () => (calls++, { value: { isAnswered: false as const, reason: 'aborted' as const, usage: USAGE } }))
+  const r = await $.command.run({ ...RUN, command: 'master', args: '  ' })
+
+  expect(calls).toBe(0)
+  expect(r.text).toContain('/master <draft>')
 })

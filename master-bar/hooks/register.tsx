@@ -37,29 +37,46 @@ function ringSvg(p: number) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="none" stroke="#8884" stroke-width="3"/><circle cx="9" cy="9" r="7" fill="none" stroke="${HEX[color(p)]}" stroke-width="3" stroke-dasharray="${on.toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 9 9)"/></svg>`
 }
 
-async function rewrite($: EngineInterface) {
-  const draft = (await $.prompt.read()).text
-
-  if (!draft.trim()) {
-    $.ui.toast('Type a draft in the prompt box first')
-
-    return
-  }
-
+/** Rewrites `draft` with the session's model; the new prompt, or null after telling the person why not. */
+async function strengthen($: EngineInterface, draft: string): Promise<string | null> {
   await update($, isBusy, () => true)
   try {
     const r = await $.model.complete({ model: await $.session.model(), system: SYSTEM, prompt: draft })
 
     if (!r.isAnswered) {
       $.ui.toast(`Master prompt failed (${r.reason}); your draft is unchanged`)
-    } else if ((await $.prompt.read()).text !== draft) {
-      $.ui.toast('You edited the draft while it was rewriting; left yours in place')
-    } else {
-      await $.prompt.fill({ text: r.text.trim(), mode: 'replace' })
-      $.ui.toast('Master prompt ready: read it, then send')
+
+      return null
     }
+
+    return r.text.trim()
   } finally {
     await update($, isBusy, () => false)
+  }
+}
+
+async function pressMaster($: EngineInterface) {
+  const draft = (await $.prompt.read()).text
+
+  if (!draft.trim()) {
+    // The Desktop app's box may not be readable here: /master takes the draft as its argument instead.
+    $.ui.toast('Type a draft first. In the Desktop app, type /master followed by your draft')
+
+    return
+  }
+
+  const text = await strengthen($, draft)
+
+  if (text === null) {
+    return
+  }
+
+  if ((await $.prompt.read()).text !== draft) {
+    $.ui.toast('You edited the draft while it was rewriting; left yours in place')
+  } else if ((await $.prompt.fill({ text, mode: 'replace' })).isFilled) {
+    $.ui.toast('Master prompt ready: read it, then send')
+  } else {
+    $.ui.toast('Could not put it in the box: type /master followed by your draft instead')
   }
 }
 
@@ -73,6 +90,10 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
+    await $.command.register({
+      name: 'master',
+      description: 'Rewrite your draft into a stronger prompt and put it in the box: /master <draft>',
+    })
     const u = await $.session.usage()
     await update($, usage, () => snapshot(u))
     await tick($)
@@ -81,6 +102,29 @@ export const register: Register = on => {
     timer = $.clock.every(30_000, () => void tick($))
 
     return result
+  })
+
+  on('command.run', { command: 'master' }, async ($, e) => {
+    const draft = e.args.trim()
+
+    if (!draft) {
+      return { text: 'Type your draft after the command: /master <draft>', isTextDisplayOnly: true }
+    }
+
+    const text = await strengthen($, draft)
+
+    if (text === null) {
+      return { text: 'Master prompt failed; nothing was changed.', isTextDisplayOnly: true }
+    }
+
+    const { isFilled } = await $.prompt.fill({ text, mode: 'replace' })
+
+    return {
+      text: isFilled
+        ? 'Master prompt is in your prompt box: read it, then send.'
+        : `Master prompt (copy it into the box):\n\n${text}`,
+      isTextDisplayOnly: true,
+    }
   })
 
   on('session.measure', async ($, e, next) => {
@@ -135,7 +179,7 @@ export const register: Register = on => {
         <Button
           key="master"
           label={busy ? 'Rewriting…' : 'Master prompt'}
-          onPress={() => (busy ? undefined : rewrite($))}
+          onPress={() => (busy ? undefined : pressMaster($))}
         />
       </Box>
     )
