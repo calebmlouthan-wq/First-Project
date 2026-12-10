@@ -60,6 +60,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dl .in{padding:20px}.dl dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px}.dl dt{color:var(--mut)}.dl dd{margin:0}
 .x{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);min-height:40px}
 .empty{color:var(--mut);padding:20px 0}
+.viewer-only,.viewer .owner-only{display:none}.viewer .viewer-only{display:block}
+.viewer input[readonly]{border-color:transparent;background:none;padding-inline:0}.star:disabled{opacity:1;cursor:default}
 .find{background:var(--card);border:1px solid var(--line);border-top:6px solid var(--red);border-radius:12px;padding:18px clamp(14px,2.5vw,24px);margin:8px 0 24px}
 .fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.fgrid .wide{grid-column:1/-1}
 .fgrid select,.fgrid input{width:100%}
@@ -79,8 +81,9 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 </head>
 <body>
 <section class="band hero"><div class="wrap">
-  <h1>Your A-List movie ledger</h1>
-  <p>Movies from your “AMC A-List Savings” Google Sheet, details (theatre, auditorium, seat, showtime) from your AMC emails.</p>
+  <h1>The A-List movie ledger</h1>
+  <p class="owner-only">Movies from your “AMC A-List Savings” Google Sheet, details (theatre, auditorium, seat, showtime) from your AMC emails. Anyone you share this page with sees it update live.</p>
+  <p class="viewer-only">A shared AMC A-List movie log. It updates live whenever a new movie is added.</p>
   <div class="stub">
     <div class="l"><div class="lbl">Net saved with A-List</div><div class="big" id="net">—</div>
       <div class="bar"><i id="costbar" style="width:0"></i></div>
@@ -92,9 +95,10 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 
 <section class="band"><div class="wrap">
   <div class="ctl">
-    <button id="sync">Refresh</button>
-    <label>Monthly cost ($)<input id="price" type="number" step="0.01" min="0" style="width:120px"></label>
-    <label>Member since<input id="since" type="date"></label>
+    <button id="sync" class="owner-only">Refresh</button>
+    <button id="install" class="ghost" hidden>Install as app</button>
+    <label class="owner-only">Monthly cost ($)<input id="price" type="number" step="0.01" min="0" style="width:120px"></label>
+    <label class="owner-only">Member since<input id="since" type="date"></label>
   </div>
   <div id="status" role="status"></div>
   <form class="find" id="find">
@@ -122,8 +126,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
     </div>
   </form>
   <div class="grid" id="grid"><div class="empty">Loading…</div></div>
-  <h2 style="margin-top:36px">Your auditoriums</h2>
-  <p class="lbl" style="margin:-6px 0 12px">From your AMC emails. Star the ones you like; add screen size or notes.</p>
+  <h2 style="margin-top:36px">Auditoriums</h2>
+  <p class="lbl owner-only" style="margin:-6px 0 12px">From your AMC emails. Star the ones you like; add screen size or notes.</p>
   <div id="auds"></div>
   <h2 style="margin-top:36px">Saved by month</h2>
   <div class="months" id="months"></div>
@@ -148,6 +152,9 @@ let mail = load('amc.mail.v1') || { rows: {}, cancelled: [], cancelIds: [] };
 let favs = {}; // "theatre|aud" -> {fav, note}, kept in the artifact db
 let movies = {}, list = [];
 
+const monthKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+const toD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) };
+const nice = s => toD(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 // Email date "12/9/2026" -> "2026-12-09"
 const isoOf = s => { const [m, d, y] = s.split('/'); return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}` };
 const words = t => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 1 && !/^(the|and|of|amc|early|access|reissue|screening|2026)$/.test(w)));
@@ -155,24 +162,35 @@ const words = t => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.len
 function join(rows) {
   const cancelled = new Set(mail.cancelled), byDate = {};
   for (const e of Object.values(mail.rows)) if (e && !cancelled.has(e.order)) (byDate[isoOf(e.date)] ||= []).push(e);
-  const sameDay = {}; for (const r of rows) { r.mail = null; (sameDay[r.date] ||= []).push(r) }
+  const sameDay = {}, used = new Set(); for (const r of rows) { r.mail = null; (sameDay[r.date] ||= []).push(r) }
   for (const [d, rs] of Object.entries(sameDay)) {
     const es = byDate[d] || [];
-    if (rs.length === 1 && es.length === 1) { rs[0].mail = es[0]; continue }
+    if (rs.length === 1 && es.length === 1) { rs[0].mail = es[0]; used.add(es[0]); continue }
     const pairs = []; // best-scoring pairs first, each row/email used once
     for (const r of rs) { const w = words(r.title); for (const e of es) pairs.push([r, e, [...words(e.title)].filter(x => w.has(x)).length - Math.abs(words(e.title).size - w.size) * 0.1]) }
-    const used = new Set();
     for (const [r, e, s] of pairs.sort((a, b) => b[2] - a[2])) if (s > 0 && !r.mail && !used.has(e)) { r.mail = e; used.add(e) }
   }
+  // second pass: row logged on another day (e.g. booking date) -> nearest unused email within a week sharing a title word
+  const near = [];
+  for (const r of rows) if (!r.mail) { const w = words(r.title);
+    for (const e of Object.values(byDate).flat()) { const gap = Math.abs(toD(isoOf(e.date)) - toD(r.date)) / 864e5;
+      if (!used.has(e) && gap <= 7 && [...words(e.title)].some(x => w.has(x))) near.push([r, e, gap]) } }
+  for (const [r, e] of near.sort((a, b) => a[2] - b[2])) if (!r.mail && !used.has(e)) { r.mail = e; used.add(e) }
 }
 const audKey = e => e.theatre + '|' + e.auditorium;
 // Genre words from Wikipedia's first line: "...is a 2026 American animated comedy-drama film" -> [animated, comedy, drama]
 const genresOf = r => genresFromPlot((movies[norm(r.title)] || {}).plot || '');
 function genresFromPlot(p) {
   const m = p.match(/\b(?:is|was) an? ((?:[\w'.-]+ ){0,8}?)(?:film|movie)\b/);
-  return m ? [...new Set(m[1].split(/[\s-]+/).filter(w => /^[a-z]/.test(w) && !/^(upcoming|and|of|independent|feature|live|action|length|epic)$/.test(w)))] : [];
+  if (!m) return [];
+  const words = m[1].replace(/science[- ]fiction/gi, 'sci-fi').replace(/computer-animated|stop-motion animated/gi, 'animated').split(' ')
+    .flatMap(w => w.includes('-') && w.split('-').every(x => GENRE.has(x)) ? w.split('-') : [w]); // comedy-drama -> comedy, drama; coming-of-age stays
+  return [...new Set(words.filter(w => /^[a-z]/.test(w) && !/^(upcoming|and|of|independent|feature|live-action|epic|biographical|period|teen)$/.test(w)))];
 }
+const GENRE = new Set('action adventure animated comedy crime drama fantasy horror musical mystery romance romantic thriller war western sports family superhero satirical psychological black'.split(' '));
 console.assert(genresFromPlot('Toy Story 5 is an upcoming 2026 American animated comedy-drama film directed by X.').join() === 'animated,comedy,drama'
+  && genresFromPlot('X is a 2026 coming-of-age road comedy film.').join() === 'coming-of-age,road,comedy'
+  && genresFromPlot('X is a 2026 American science fiction survival film.').join() === 'sci-fi,survival'
   && genresFromPlot('Nope.').length === 0, 'genresFromPlot self-check');
 const TOD = ['Morning', 'Afternoon', 'Evening', 'Late night'];
 const todOf = r => { const t = r.mail?.time.match(/(\d+):\d+ ([AP])/); if (!t) return '';
@@ -203,8 +221,6 @@ function parseSheet(text) {
 const self = parseSheet('| Movie | Date | Format | T | F | Total |\n| :-: |\n| A \\& B | 8/1/26 | Imax | $12.99 | 2.69$ | |\n| C | 11/29/30 | Dolby | $1 | $0 | $1 |\n| Total | | | $1 | | |');
 console.assert(self.rows.length === 2 && self.rows[0].title === 'A & B' && self.rows[0].total === 15.68 && self.rows[1].date === '2026-11-29' && self.fixed[0] === 'C', 'parseSheet self-check');
 
-const toD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) };
-const nice = s => toD(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h }
 function posterHTML(r) {
   const m = movies[norm(r.title)];
@@ -214,12 +230,16 @@ function posterHTML(r) {
 }
 function monthsBetween(a, b) { // charges from a up to b, counting the first
   if (b < a) return 0;
-  return (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + (b.getDate() >= a.getDate() ? 1 : 0);
+  const lastDay = new Date(b.getFullYear(), b.getMonth() + 1, 0).getDate(); // billed on the 31st -> last day of short months
+  return (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + (b.getDate() >= Math.min(a.getDate(), lastDay) ? 1 : 0);
 }
+console.assert(monthsBetween(new Date(2026, 6, 31), new Date(2026, 8, 30)) === 3 && monthsBetween(new Date(2026, 6, 31), new Date(2026, 8, 29)) === 2
+  && monthsBetween(new Date(2026, 6, 31), new Date(2026, 11, 10)) === 5 && monthsBetween(new Date(2026, 7, 1), new Date(2026, 6, 1)) === 0, 'monthsBetween self-check');
 
 function render() {
   const rows = cache.rows, now = new Date();
-  join(rows);
+  if (!viewer) join(rows);
+  if (dock) dock.setBadge(String(rows.filter(r => r.date.startsWith(monthKey(now))).length || '')).catch(() => {});
   const price = settings.price ?? DEF_PRICE, since = settings.since || DEF_SINCE;
   $('price').value = price; $('since').value = since;
   const gross = rows.reduce((s, r) => s + r.total, 0);
@@ -243,7 +263,9 @@ function render() {
   // filter options come from the data; keep what's picked
   for (const r of rows) { r.genres = genresOf(r); r.tod = todOf(r) }
   const fill = (id, vals, label = v => v) => { const v = $(id).value;
-    $(id).innerHTML = '<option value="">All</option>' + vals.map(x => `<option value="${esc(x)}"${x === v ? ' selected' : ''}>${esc(label(x))}</option>`).join('') };
+    // set .value, not a selected attribute: the attribute would become the form's reset default
+    $(id).innerHTML = '<option value="">All</option>' + vals.map(x => `<option value="${esc(x)}">${esc(label(x))}</option>`).join('');
+    $(id).value = vals.includes(v) ? v : '' };
   const uniq = a => [...new Set(a.filter(Boolean))].sort();
   const pickTh = $('f-theatre').value;
   fill('f-theatre', uniq(rows.map(r => r.mail?.theatre)));
@@ -255,7 +277,7 @@ function render() {
   fill('f-month', uniq(rows.map(r => r.date.slice(0, 7))).reverse(), k => toD(k + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }));
   fill('f-tod', TOD.filter(t => rows.some(r => r.tod === t)));
   const F = id => $(id).value, q = $('q').value.trim().toLowerCase();
-  list = rows.filter(r => (!q || [r.title, r.format, r.mail?.theatre, r.mail?.seats, r.mail && 'aud ' + r.mail.auditorium, ...r.genres].join(' ').toLowerCase().includes(q))
+  list = rows.filter(r => (!q || [r.title, r.format, r.mail?.theatre, r.mail?.seats, r.mail && 'aud ' + r.mail.auditorium, r.mail?.rating, ...r.genres].filter(Boolean).join(' ').toLowerCase().includes(q))
     && (!F('f-theatre') || r.mail?.theatre === F('f-theatre')) && (!F('f-aud') || (r.mail && audKey(r.mail) === F('f-aud')))
     && (!F('f-genre') || r.genres.includes(F('f-genre'))) && (!F('f-format') || r.format === F('f-format'))
     && (!F('f-rating') || r.mail?.rating === F('f-rating')) && (!F('f-month') || r.date.startsWith(F('f-month')))
@@ -280,9 +302,9 @@ function render() {
   const audList = Object.entries(auds).sort((a, b) => b[1].n - a[1].n);
   const matched = rows.filter(r => r.mail).length;
   $('auds').innerHTML = audList.map(([k, a]) => `<div class="aud">
-    <button class="star" data-k="${esc(k)}" aria-pressed="${!!favs[k]?.fav}" aria-label="Favorite auditorium ${esc(a.e.auditorium)}">★</button>
+    <button class="star" data-k="${esc(k)}" aria-pressed="${!!favs[k]?.fav}"${viewer ? ' disabled' : ''} aria-label="Favorite auditorium ${esc(a.e.auditorium)}">★</button>
     <div><b>Auditorium ${esc(a.e.auditorium)} · ${a.n} visit${a.n > 1 ? 's' : ''}</b><span class="lbl">${esc(a.e.theatre)} · ${esc([...a.fmts].join(', '))}</span></div>
-    <input data-k="${esc(k)}" value="${esc(favs[k]?.note || '')}" placeholder="Screen size, notes" aria-label="Notes for auditorium ${esc(a.e.auditorium)}"></div>`).join('')
+    <input data-k="${esc(k)}" value="${esc(favs[k]?.note || '')}" placeholder="${viewer ? '' : 'Screen size, notes'}"${viewer ? ' readonly' : ''} aria-label="Notes for auditorium ${esc(a.e.auditorium)}"></div>`).join('')
     || '<div class="empty">No AMC emails read yet.</div>';
   if (rows.length && matched < rows.length) $('auds').insertAdjacentHTML('beforeend', `<p class="lbl">${rows.length - matched} sheet rows had no matching AMC email (no auditorium info).</p>`);
   const th = {}; for (const [, a] of audList) th[a.e.theatre] = (th[a.e.theatre] || 0) + a.n;
@@ -320,16 +342,15 @@ $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').cl
 $('find').addEventListener('input', render);
 $('find').addEventListener('submit', e => e.preventDefault());
 $('find').addEventListener('reset', () => setTimeout(render)); // after the form clears
-async function saveFav(k) {
-  try { const db = await claude.use('db'); if (db) await db.doc('app/favs').set({ favs }) }
-  catch { say('Could not save favorites right now.') }
-}
-$('auds').addEventListener('click', e => { const b = e.target.closest('.star'); if (!b) return;
+const saveFav = () => publish(true);
+$('auds').addEventListener('click', e => { const b = e.target.closest('.star'); if (!b || viewer) return;
   const k = b.dataset.k; favs[k] = { ...favs[k], fav: !favs[k]?.fav }; render(); saveFav(k) });
-$('auds').addEventListener('change', e => { const k = e.target.dataset.k; if (!k || e.target.tagName !== 'INPUT') return;
+// keep typed notes in favs as they're typed so a re-render can't wipe them; save on change
+$('auds').addEventListener('input', e => { const k = e.target.dataset.k; if (k && !viewer && e.target.tagName === 'INPUT') favs[k] = { ...favs[k], note: e.target.value } });
+$('auds').addEventListener('change', e => { const k = e.target.dataset.k; if (!k || viewer || e.target.tagName !== 'INPUT') return;
   favs[k] = { ...favs[k], note: e.target.value.trim() }; saveFav(k) });
-$('price').onchange = () => { const v = parseFloat($('price').value); settings.price = isNaN(v) ? undefined : v; save(SET, settings); render() };
-$('since').onchange = () => { settings.since = $('since').value || undefined; save(SET, settings); render() };
+$('price').onchange = () => { const v = parseFloat($('price').value); settings.price = isNaN(v) || v < 0 ? undefined : v; save(SET, settings); render(); publish() };
+$('since').onchange = () => { settings.since = $('since').value || undefined; save(SET, settings); render(); publish() };
 
 const say = s => $('status').textContent = s;
 const errText = (e, what) => { const s = (e && e.server) || what;
@@ -369,11 +390,12 @@ async function syncMail(mcp) {
 }
 
 async function sync() {
+  if (!owner) return;
   $('sync').disabled = true; say('Reading your sheet…');
   const msgs = [];
   try {
     const mcp = await claude.use('mcp');
-    if (!mcp) { say('Live data only works inside claude.ai. Showing last saved copy.'); return }
+    if (!mcp) { msgs.push('Live data only works inside claude.ai. Showing last saved copy.'); return }
     try {
       const p = (await mcp.callTool('Google Drive', 'read_file_content', { fileId: SHEET })).payload || {};
       const { rows, fixed } = parseSheet(String(p.fileContent || ''));
@@ -383,16 +405,84 @@ async function sync() {
     } catch (e) { msgs.push(errText(e, 'Google Drive')) }
     render();
     try { await syncMail(mcp); msgs.push('AMC emails up to date.') } catch (e) { msgs.push(errText(e, 'Gmail')) }
-  } finally { say(msgs.join(' ') + ` ${new Date().toLocaleString()}`); $('sync').disabled = false; render() }
+  } finally { say(msgs.join(' ') + ` · ${new Date().toLocaleString()}`); $('sync').disabled = false; render(); publish() }
 }
 $('sync').onclick = sync;
-if (window.claude) claude.use('db').then(async db => { if (!db) return;
-  const s = await db.doc('app/favs').get(); if (s.exists) { favs = { ...s.data().favs }; render() } }).catch(() => {});
 
-fetch('movies.json').then(r => r.json()).then(j => { movies = j; render() }).catch(render);
-render();
-if (cache.at) say(`Last loaded ${new Date(cache.at).toLocaleString()}.`);
-setTimeout(() => { if (window.claude) sync() }, 300);
+// Sharing: the owner's copy writes a public snapshot; everyone else reads it live. No order numbers or prices paid leave the owner's browser.
+let owner = false, viewer = false, dock = null, lastPub = '';
+const PUB = 'public/log';
+const MAIL_KEEP = ['title', 'date', 'time', 'theatre', 'address', 'auditorium', 'seats', 'rating', 'format', 'tickets'];
+function snapshot() {
+  return { rows: cache.rows.map(r => ({ title: r.title, date: r.date, format: r.format, ticket: r.ticket, fee: r.fee, total: r.total,
+      mail: r.mail ? Object.fromEntries(MAIL_KEEP.map(k => [k, r.mail[k] ?? ''])) : null })),
+    favs, settings: { price: settings.price ?? null, since: settings.since ?? null } };
+}
+let pubTimer;
+function publish(now) {
+  if (!owner || !cache.rows.length) return;
+  clearTimeout(pubTimer);
+  pubTimer = setTimeout(async () => {
+    const snap = snapshot(), json = JSON.stringify(snap);
+    if (json === lastPub) return; // one write per real change
+    try { const db = await claude.use('db'); if (!db) return; await db.doc(PUB).set({ ...snap, at: Date.now() }); lastPub = json }
+    catch { say('Could not save your shared copy right now. It will retry on the next change.') }
+  }, now ? 0 : 1500);
+}
+function applySnap(d) {
+  cache = { rows: (d.rows || []).map(r => ({ ...r })), at: d.at || 0 };
+  favs = { ...(d.favs || {}) };
+  if (!owner) settings = { price: d.settings?.price ?? undefined, since: d.settings?.since ?? undefined };
+}
+
+async function boot() {
+  fetch('movies.json').then(r => r.json()).then(j => { movies = j; render() }).catch(() => {});
+  render();
+  if (!window.claude) { if (cache.at) say(`Last loaded ${new Date(cache.at).toLocaleString()}.`); return }
+  const [user, db] = await Promise.all([claude.use('user'), claude.use('db')]);
+  owner = user ? !!(await user.isOwner().catch(() => false)) : false;
+  viewer = !owner; document.body.classList.toggle('viewer', viewer);
+  if (owner) {
+    // favorites/notes and settings live in the shared doc; fall back to the older private doc
+    try { const s = await db?.doc(PUB).get(); if (s?.exists) { const d = s.data(); favs = { ...(d.favs || {}) };
+        if (!load(SET) && d.settings) settings = { price: d.settings.price ?? undefined, since: d.settings.since ?? undefined } }
+      else { const o = await db?.doc('app/favs').get(); if (o?.exists) favs = { ...(o.data().favs || {}) } } } catch {}
+    render(); sync();
+  } else if (db) {
+    say('Loading shared movie log…');
+    const t = setTimeout(() => say('Still waiting for the shared movie log…'), 10000);
+    db.doc(PUB).onSnapshot(s => { clearTimeout(t);
+      if (!s.exists) { say('Nothing shared yet.'); return }
+      applySnap(s.data()); render(); say(`Live · updated ${new Date(cache.at).toLocaleString()}`) },
+      () => { clearTimeout(t); say('Could not load the shared movie log.') });
+  } else say('Sign in to claude.ai to see this movie log.');
+  installButton();
+}
+
+// Desktop app: install button anywhere Claude offers it; icon + badge inside the installed app
+async function installButton() {
+  const desktop = await claude.use('desktop').catch(() => null);
+  if (desktop?.app) {
+    desktop.app.dock.setIcon(drawIcon()).catch(() => {});
+    dock = desktop.app.dock; render(); // render sets the badge: movies this month
+    return;
+  }
+  const st = await desktop?.install?.state().catch(() => 'unavailable');
+  const open = st === 'installed' && desktop.install.open;
+  if (st !== 'available' && !open) return;
+  const b = $('install'); b.hidden = false; b.textContent = open ? 'Open app' : 'Install as app';
+  b.onclick = () => desktop.install[open ? 'open' : 'request']().then(r => { if (r === 'installed') b.textContent = 'Installed'; }, () => say('Could not install right now.'));
+}
+function drawIcon() {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#7d0a1d'; g.beginPath(); g.roundRect(0, 0, 256, 256, 56); g.fill();
+  g.fillStyle = '#f5b82e'; g.beginPath(); g.roundRect(36, 70, 184, 116, 14); g.fill();
+  g.fillStyle = '#7d0a1d'; for (const y of [70, 186]) { g.beginPath(); g.arc(172, y, 14, 0, 7); g.fill() }
+  g.strokeStyle = '#7d0a1d'; g.setLineDash([8, 8]); g.lineWidth = 4; g.beginPath(); g.moveTo(172, 88); g.lineTo(172, 168); g.stroke();
+  g.fillStyle = '#c8102e'; g.font = '700 64px Oswald, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('A', 104, 130);
+  return c.toDataURL('image/png');
+}
+boot();
 }
 </script>
 </body>
