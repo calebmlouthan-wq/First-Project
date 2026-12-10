@@ -63,6 +63,9 @@ It prints your app's address, e.g. `https://film-tracker-xxxx.web.app`. Send tha
 - **Refresh only on demand:** new movies show up when the person presses Refresh. Gmail is never read in the background.
 - **TMDB token is public:** it's visible in the page. If it's ever abused, create a new one, or move TMDB calls behind a Firebase Function.
 
+## Updates
+Every push that changes `film-tracker/` on the `claude/dazzling-ramanujan-rd2zeg` branch deploys itself (`.github/workflows/film-tracker-deploy.yml`). No commands needed.
+
 ## Test
 ```bash
 cd film-tracker/public && python3 -m http.server 8766
