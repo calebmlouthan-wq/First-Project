@@ -18,6 +18,10 @@ export async function start(onUser) {
   a.onAuthStateChanged(auth, u => { me = u; onUser(u && { uid: u.uid, email: u.email || '', name: u.displayName || '' }) });
 }
 export const signIn = () => fb.signInWithPopup(auth, new fb.GoogleAuthProvider());
+// Email + password, for people without a Google account (e.g. AOL)
+export const signUpEmail = (email, pass) => fb.createUserWithEmailAndPassword(auth, email, pass);
+export const signInEmail = (email, pass) => fb.signInWithEmailAndPassword(auth, email, pass);
+export const resetPassword = email => fb.sendPasswordResetEmail(auth, email);
 export const signOut = () => { tok = null; return fb.signOut(auth) };
 
 // One person's data, all under users/<uid>/ (firestore.rules lets only that person in).
@@ -89,6 +93,12 @@ async function tget(path) {
   const r = await fetch('https://api.themoviedb.org/3/' + path, { headers: { Authorization: 'Bearer ' + cfg.tmdbToken } });
   if (!r.ok) throw new Error('TMDB ' + r.status);
   return r.json();
+}
+// Titles in theatres now and soon, to suggest while someone types a movie name
+export async function nowShowing() {
+  if (!cfg.tmdbToken || /YOUR_/.test(cfg.tmdbToken)) return [];
+  const lists = await Promise.all(['now_playing', 'upcoming'].map(l => tget(`movie/${l}?language=en-US&region=US`).catch(() => ({}))));
+  return [...new Set(lists.flatMap(j => (j.results || []).map(m => m.title)))];
 }
 export async function filmInfo(title) {
   if (!cfg.tmdbToken || /YOUR_/.test(cfg.tmdbToken)) return null;

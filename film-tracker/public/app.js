@@ -64,7 +64,7 @@ function render() {
   const gross = rows.reduce((s, r) => s + r.total, 0);
   const months = monthsBetween(toD(since), now), cost = months * (price || 0), net = gross - cost;
   $('net').textContent = rows.length ? usd(net) : '—'; $('net').classList.toggle('neg', net < 0);
-  $('netline').textContent = !rows.length ? (mail.at ? 'No AMC movies found yet. Add one by hand, or check it’s the Gmail you book with.' : 'Press “Connect Gmail” to find your AMC movies.')
+  $('netline').textContent = !rows.length ? (mail.at ? 'No AMC movies found yet. Add one by hand, or check it’s the Gmail you book with.' : 'AMC emails in Gmail? Press “Connect Gmail”. Otherwise press “Add a movie” after each show.')
     : price == null ? `${usd(gross)} in tickets + fees saved. Enter your monthly A-List cost to see what you really saved.`
     : `${usd(gross)} in tickets + fees saved − ${usd(cost)} membership (${months} mo × ${usd(price)})`;
   $('costbar').style.width = gross ? Math.min(100, cost / gross * 100) + '%' : '0';
@@ -219,12 +219,13 @@ async function films() {
 }
 
 // Add a movie by hand, or from a pasted AMC email
+let showing = null;
 $('add').onclick = () => {
   $('dlg').innerHTML = `<form class="addf" id="addf"><h2>Add a movie</h2>
     <label class="lbl">Paste an AMC order email (optional)<textarea id="a-paste" placeholder="Paste the whole email text here, then press Fill in"></textarea></label>
     <div class="row"><button type="button" class="ghost" id="a-fill">Fill in from email</button><span id="a-msg" class="lbl" role="status"></span></div>
     <div class="fgrid">
-      <label class="wide">Title<input id="a-title" required></label>
+      <label class="wide">Title<input id="a-title" list="a-titles" autocomplete="off" required><datalist id="a-titles"></datalist></label>
       <label>Date seen<input id="a-date" type="date" required></label>
       <label>Showtime<input id="a-time" placeholder="7:00 PM"></label>
       <label>Theatre<input id="a-theatre" placeholder="AMC …"></label>
@@ -236,6 +237,11 @@ $('add').onclick = () => {
     </div>
     <div class="row"><button>Save movie</button><button type="button" class="ghost" id="a-cancel">Cancel</button></div></form>`;
   let parsed = null; const v = id => $(id).value.trim();
+  // most people go to the same theatre and pay about the same: start from their last movie
+  const last = [...allRows()].sort((a, b) => b.date.localeCompare(a.date))[0];
+  $('a-date').value = todayIso();
+  if (last) { $('a-theatre').value = last.mail?.theatre || ''; $('a-format').value = last.format === 'Standard' ? '' : last.format || ''; $('a-ticket').value = last.ticket || ''; $('a-fee').value = last.fee || '' }
+  (showing ||= B.nowShowing().catch(() => [])).then(ts => { $('a-titles') && ($('a-titles').innerHTML = ts.map(t => `<option value="${esc(t)}">`).join('')) });
   $('a-cancel').onclick = () => $('dlg').close();
   $('a-fill').onclick = () => {
     parsed = parseOrder($('a-paste').value);
@@ -259,11 +265,23 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = 
 $('install').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; $('install').hidden = true };
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+// Email sign-in: one form, three buttons
+const AUTH_ERR = { 'auth/invalid-credential': 'Wrong email or password.', 'auth/wrong-password': 'Wrong email or password.', 'auth/user-not-found': 'No account with that email. Press Create account.',
+  'auth/email-already-in-use': 'That email already has an account. Press Sign in.', 'auth/weak-password': 'Password needs at least 6 characters.',
+  'auth/invalid-email': 'That email doesn’t look right.', 'auth/missing-password': 'Type a password.', 'auth/too-many-requests': 'Too many tries. Wait a few minutes.',
+  'auth/operation-not-allowed': 'Email sign-in isn’t turned on for this app yet.' };
+const emsg = (s, bad) => { $('e-msg').textContent = s; $('e-msg').classList.toggle('err', !!bad) };
+const eauth = (f, done) => { const m = $('e-mail').value.trim(), pw = $('e-pass').value;
+  if (!$('e-mail').checkValidity()) return emsg('Type your email first.', true);
+  emsg('One moment…'); return f(m, pw).then(() => emsg(done || ''), e => emsg(AUTH_ERR[e.code] || 'Could not sign in: ' + (e.message || e), true)) };
+$('ef').onsubmit = e => { e.preventDefault(); eauth(B.signInEmail) };
+$('e-new').onclick = () => { if ($('e-pass').value.length < 6) return emsg('Pick a password with at least 6 characters.', true); eauth(B.signUpEmail) };
+$('e-reset').onclick = () => eauth(m => B.resetPassword(m), 'Check your email for a link to set a new password.');
 $('signin').onclick = () => B.signIn().catch(e => { if (!/popup-closed|cancelled/.test(e.code || '')) alertGate('Sign-in failed: ' + (e.message || e)) });
 $('signout').onclick = () => B.signOut();
 const alertGate = s => { $('setup').hidden = false; $('setup').textContent = s };
 
-if (!B.configured()) { $('setup').hidden = false; $('signin').disabled = true }
+if (!B.configured()) { $('setup').hidden = false; $('signin').disabled = true; $('ef').hidden = true }
 else B.start(async u => {
   reset(); $('dlg').open && $('dlg').close();
   document.body.classList.toggle('out', !u);
@@ -275,7 +293,7 @@ else B.start(async u => {
     orders = d.orders || {}; manual = d.manual || [];
     if (d.prefs) { favs = { ...(d.prefs.favs || {}) }; settings = { ...(d.prefs.settings || {}) } }
     if (d.mail) mail = { cancelled: [], cancelIds: [], at: 0, ...d.mail };
-    say(mail.at ? `Last checked Gmail ${new Date(mail.at).toLocaleString()}. Press Refresh for new movies.` : 'Press “Connect Gmail” to find your AMC movies, or add one by hand.');
+    say(mail.at ? `Last checked Gmail ${new Date(mail.at).toLocaleString()}. Press Refresh for new movies.` : 'AMC emails in Gmail? Press “Connect Gmail”. Otherwise press “Add a movie” after each show.');
   } catch (e) { say('Could not load your movies: ' + (e.message || e)) }
   render(); films();
 }).catch(e => alertGate('Could not start: ' + (e.message || e)));

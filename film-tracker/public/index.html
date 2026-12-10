@@ -65,6 +65,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .dl .in{padding:20px}.dl dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px}.dl dt{color:var(--mut)}.dl dd{margin:0}
 .x{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);min-height:40px}
 .empty{color:var(--mut);padding:20px 0}
+.ef{display:grid;gap:10px;max-width:420px;margin-top:22px}.ef label{color:#e8d6d6}.ef .row{display:flex;flex-wrap:wrap;gap:10px}.gate .ghost{color:#fff;border-color:#fff}#e-msg{min-height:22px;margin:0}
 .out .app,.gate{display:none}.out .gate{display:block}.gate .btn{margin-top:18px}
 .who{font-size:14px;color:#e8d6d6;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}.who button{min-height:36px;padding:4px 12px}
 footer{font-size:13px;color:var(--mut);padding:24px max(5vw,16px) 40px;max-width:1240px;margin:0 auto}
@@ -91,9 +92,16 @@ footer{font-size:13px;color:var(--mut);padding:24px max(5vw,16px) 40px;max-width
 <section class="band hero"><div class="wrap">
   <h1>Film Tracker</h1>
   <div class="gate">
-    <p>Every AMC movie you see, found in your own Gmail: posters, theatres, auditoriums, seats, showtimes, and how much A-List really saves you. Your movies are private to you.</p>
+    <p>Every AMC movie you see, found in your Gmail or added in a few taps: posters, theatres, auditoriums, seats, showtimes, and how much A-List really saves you. Your movies are private to you.</p>
     <p id="setup" hidden>This copy of Film Tracker isn’t set up yet: fill in <code>config.js</code> (see README).</p>
     <button id="signin" class="btn">Sign in with Google</button>
+    <form id="ef" class="ef">
+      <p style="margin:0">No Google account? Use any email (AOL, Yahoo, iCloud…):</p>
+      <label>Email<input id="e-mail" type="email" autocomplete="email" required></label>
+      <label>Password<input id="e-pass" type="password" autocomplete="current-password" minlength="6" required></label>
+      <div class="row"><button>Sign in</button><button type="button" class="ghost" id="e-new">Create account</button><button type="button" class="ghost" id="e-reset">Forgot password</button></div>
+      <p id="e-msg" role="status"></p>
+    </form>
   </div>
   <div class="app">
     <div class="who"><span id="who"></span><button id="signout" class="ghost" style="color:#fff;border-color:#fff">Sign out</button></div>

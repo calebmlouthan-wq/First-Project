@@ -139,6 +139,32 @@ const until = (p, re) => p.waitForFunction(r => new RegExp(r).test(document.getE
   check(await c.p.isVisible('#signin') && await c.p.textContent('#cnt') === '0', 'sign out hides everything');
   check(c.errs.length === 0, 'no errors (person 2) ' + c.errs);
 
+  // email account (no Google, no Gmail) — e.g. AOL
+  const m = await page(browser, { user: null });
+  await m.p.waitForTimeout(200);
+  await m.p.fill('#e-mail', 'mom@aol.com'); await m.p.fill('#e-pass', 'secret1'); await m.p.click('#ef button:not([type])');
+  check(/Wrong email or password/.test(await m.p.textContent('#e-msg')), 'email sign-in before account: clear error');
+  await m.p.fill('#e-pass', '123'); await m.p.click('#e-new'); check(/at least 6/.test(await m.p.textContent('#e-msg')), 'short password refused');
+  await m.p.fill('#e-pass', 'secret1'); await m.p.click('#e-new'); await until(m.p, /Add a movie/);
+  check(/mom@aol.com/.test(await m.p.textContent('#who')) && await m.p.isVisible('#grid'), 'create account with AOL email → in the app');
+  await m.p.click('#add');
+  check(await m.p.inputValue('#a-date') === await m.p.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }), 'add form starts at today');
+  await m.p.waitForTimeout(100);
+  check((await m.p.$$eval('#a-titles option', o => o.map(x => x.value))).includes('Zootopia 2'), 'title suggestions from what is showing');
+  await m.p.fill('#a-title', 'Zootopia 2'); await m.p.fill('#a-theatre', 'AMC Classic 12'); await m.p.fill('#a-aud', '4'); await m.p.fill('#a-ticket', '12.5'); await m.p.fill('#a-fee', '2');
+  await m.p.click('#addf button:not([type])'); await m.p.waitForTimeout(100);
+  await m.p.click('#add');
+  check(await m.p.inputValue('#a-theatre') === 'AMC Classic 12' && await m.p.inputValue('#a-ticket') === '12.5', 'next add remembers theatre + savings');
+  await m.p.click('#a-cancel');
+  check(await m.p.textContent('#cnt') === '1' && /Aud 4/.test(await m.p.textContent('#stats')), 'her movie counts, auditorium tracked');
+  check(Object.keys(store).some(k => k.startsWith('users/e-mom@aol.com/manual/')), 'saved in her own folder');
+  await m.p.click('#signout'); await m.p.waitForTimeout(100);
+  await m.p.fill('#e-mail', 'mom@aol.com'); await m.p.fill('#e-pass', 'secret1'); await m.p.click('#ef button:not([type])'); await until(m.p, /Add a movie/);
+  check(await m.p.textContent('#cnt') === '1', 'sign back in → her movie is there');
+  await m.p.click('#signout'); await m.p.waitForTimeout(100); await m.p.fill('#e-mail', 'mom@aol.com'); await m.p.click('#e-reset');
+  check(/Check your email/.test(await m.p.textContent('#e-msg')), 'forgot password sends reset');
+  check(m.errs.length === 0, 'no errors (email user) ' + m.errs);
+
   // real backend helpers: Gmail payload -> text, title cleanup
   const r = await browser.newPage();
   await r.route('**/config.js', x => x.fulfill({ contentType: 'text/javascript', body: 'export default {}' }));

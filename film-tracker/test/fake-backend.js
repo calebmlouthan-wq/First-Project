@@ -21,3 +21,10 @@ export async function connectGmail() { S.calls.push('connect') }
 export async function listMail(q) { S.calls.push('list'); return Object.keys(/cancel/.test(q) ? S.cancels : S.mail) }
 export async function mailBody(id) { return S.mail[id] || S.cancels[id] }
 export async function filmInfo(t) { return S.films[t] || { miss: true } }
+// email accounts: S.accounts = {email: password}
+const err = code => Object.assign(new Error(code), { code });
+export async function signUpEmail(e, p) { S.accounts ||= {}; if (S.accounts[e]) throw err('auth/email-already-in-use'); if (p.length < 6) throw err('auth/weak-password');
+  S.accounts[e] = p; S.user = { uid: 'e-' + e, email: e }; onUser(S.user) }
+export async function signInEmail(e, p) { if ((S.accounts || {})[e] !== p) throw err('auth/invalid-credential'); S.user = { uid: 'e-' + e, email: e }; onUser(S.user) }
+export async function resetPassword(e) { S.calls.push('reset:' + e) }
+export async function nowShowing() { return ['Zootopia 2', 'Wicked: For Good'] }
