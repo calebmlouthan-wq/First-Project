@@ -38,10 +38,12 @@ function ringSvg(p: number) {
 }
 
 async function rewrite($: EngineInterface) {
-  const draft = (await $.prompt.read()).text
+  const read = await $.prompt.read()
+  const draft = read.text
 
   if (!draft.trim()) {
-    $.ui.toast('Type a draft in the prompt box first')
+    // Shows what the host actually returned, so a "blank" read of a visible draft can be diagnosed.
+    $.ui.toast(`Type a draft in the prompt box first (host read: ${JSON.stringify(read).slice(0, 120)})`)
 
     return
   }
