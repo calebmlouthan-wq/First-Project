@@ -11,5 +11,5 @@ export default {
   googleClientId: 'YOUR_CLIENT_ID.apps.googleusercontent.com',
   // themoviedb.org → Settings → API → "API Read Access Token"
   // shortcut: this token is visible to anyone who opens the page; if it gets abused, move TMDB calls behind a Firebase Function.
-  tmdbToken: 'YOUR_TMDB_READ_TOKEN',
+  tmdbToken: 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiI2YzkzNDE1YjFkNTNkY2ViMzQ0ZmVhNjM2MDI0MjY4OCIsIm5iZiI6MTc5NjkzNjE2NS45NDU5OTk5LCJzdWIiOiI2YjFiMTFlNWYwMWZlNDYwNDhlMmM3NjQiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.dp0LD-T5Ass4jP2i_Hy1ZycHCE4EjF7tL17aJ0vLgk8',
 };
