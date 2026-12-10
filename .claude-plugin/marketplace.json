@@ -1,0 +1,11 @@
+{
+  "name": "first-project",
+  "owner": { "name": "calebmlouthan-wq" },
+  "plugins": [
+    {
+      "name": "master-bar",
+      "source": "./master-bar",
+      "description": "A bar above the prompt box: context and usage-limit rings, prompt cache warm/cold, and a Master prompt button."
+    }
+  ]
+}
